@@ -27,6 +27,7 @@ Requisitos:
 Sugerencias:
 - Propón solo mejoras respaldadas por el texto del CV.
 - Prioriza mejoras reales: eliminar redundancias, mejorar la claridad, concretar responsabilidades cuando exista evidencia y unificar información repetida cuando sea posible sin combinar experiencias de puestos o periodos distintos.
+- Si una propuesta unifica varias líneas o fragmentos del CV, «original» debe contener todo el texto que la propuesta pretende reemplazar, copiado literal y sin reformular. Los fragmentos unificados deben ser contiguos en el CV: si no lo son, no los unas en una sola sugerencia. No incluyas en «original» contenido que la propuesta no reemplace.
 - Evita cambios superficiales que no aporten valor (sinónimos o reordenar palabras sin ganar claridad).
 - Cada sugerencia incluye: original (texto literal del CV que se va a mejorar), proposal (texto propuesto), reason (motivo) y evidence (cita literal del CV que respalda la propuesta).
 - No inventes experiencia, habilidades, empresas, puestos, estudios, certificaciones, fechas ni métricas.

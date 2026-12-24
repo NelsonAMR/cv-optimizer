@@ -80,14 +80,68 @@ function eliminaMatiz(original: string, propuesta: string): boolean {
   return MATICES.some((matiz) => contieneFrase(original, matiz) && !contieneFrase(propuesta, matiz));
 }
 
+/** Palabras comunes que no aportan identidad a un fragmento (español e inglés). */
+const PALABRAS_VACIAS: ReadonlySet<string> = new Set([
+  "de", "del", "la", "el", "los", "las", "un", "una", "unos", "unas",
+  "y", "o", "con", "sin", "en", "al", "para", "por", "que", "su", "sus",
+  "the", "a", "an", "of", "and", "or", "with", "in", "for", "to", "on", "at",
+]);
+
+/** Palabras consecutivas mínimas para considerar que un fragmento fue absorbido. */
+const MINIMO_TRAMO = 3;
+/** Palabras con contenido que exige un fragmento absorbido (frente a conectores). */
+const MINIMO_SIGNIFICATIVAS = 2;
+
+function palabrasDe(texto: string): string[] {
+  return normalizarTexto(texto).split(" ").filter((palabra) => palabra.length > 0);
+}
+
+/** El tramo más largo de palabras consecutivas presente en ambos listados. */
+function tramoComun(a: readonly string[], b: readonly string[]): string[] {
+  let mejor: string[] = [];
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      let longitud = 0;
+      while (i + longitud < a.length && j + longitud < b.length && a[i + longitud] === b[j + longitud]) {
+        longitud++;
+      }
+      if (longitud > mejor.length) mejor = a.slice(i, i + longitud);
+    }
+  }
+  return mejor;
+}
+
+/**
+ * ¿La propuesta absorbe un fragmento sustancial de una línea del CV que `original`
+ * no cubre? Aceptarla y reemplazar `original` dejaría esa línea en el CV y la
+ * duplicaría (hallazgo del caso 6: unificar dos líneas citando solo una en
+ * `original`). Detección conservadora por palabras consecutivas completas, tras
+ * normalizar; no pretende entender la semántica. La sugerencia se descarta.
+ */
+function absorbeLineaAjena(original: string, propuesta: string, cvTexto: string): boolean {
+  const lineas = cvTexto
+    .split(/\r?\n/)
+    .map((linea) => linea.trim())
+    .filter((linea) => linea.length > 0);
+  const palabrasPropuesta = palabrasDe(propuesta);
+  for (const linea of lineas) {
+    if (contieneFrase(original, linea)) continue; // cubierta por el original
+    const tramo = tramoComun(palabrasPropuesta, palabrasDe(linea));
+    if (tramo.length < MINIMO_TRAMO) continue;
+    const significativas = tramo.filter((palabra) => !PALABRAS_VACIAS.has(palabra)).length;
+    if (significativas >= MINIMO_SIGNIFICATIVAS) return true;
+  }
+  return false;
+}
+
 /**
  * Verifica la respuesta del LLM contra el CV y calcula el puntaje:
  * - Descarta sugerencias cuyo texto original o evidencia no estén en el CV,
- *   y las que tras normalizar no cambian nada respecto al texto original.
+ *   las que tras normalizar no cambian nada respecto al texto original y las
+ *   que absorben contenido de líneas que `original` no reemplaza.
  * - Degrada a missing los requisitos matched/partial con evidencia no verificable.
- * - Marca cifras nuevas (numberReview), placeholders (hasPlaceholder) y posibles
- *   matices eliminados (nuanceReview); los dos primeros se marcan sin descartar,
- *   y un matiz eliminado también conserva la sugerencia para revisión humana.
+ * - Marca para revisión humana, sin descartar, las cifras nuevas (numberReview),
+ *   los placeholders (hasPlaceholder) y los posibles matices eliminados (nuanceReview).
  */
 export function verificarAnalisis(respuesta: RespuestaLlm, cvTexto: string): ResultadoAnalisis {
   const requisitos: Requisito[] = respuesta.requirements.map((requisito) => {
@@ -108,6 +162,9 @@ export function verificarAnalisis(respuesta: RespuestaLlm, cvTexto: string): Res
     // Sin cambio real: la propuesta es el mismo texto tras normalizar (espacios,
     // mayúsculas, saltos de línea). No se usa similitud semántica, solo igualdad.
     if (normalizarTexto(sugerencia.proposal) === normalizarTexto(sugerencia.original)) continue;
+    // La propuesta no puede absorber contenido de líneas que `original` no
+    // reemplaza: aceptarla duplicaría esas líneas en el CV.
+    if (absorbeLineaAjena(sugerencia.original, sugerencia.proposal, cvTexto)) continue;
     const cifrasOriginales = new Set(cifrasDe(sugerencia.original));
     sugerencias.push({
       ...sugerencia,

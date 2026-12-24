@@ -311,3 +311,101 @@ Participé en varios proyectos de datos.`;
     expect(resultado.suggestions).toHaveLength(0);
   });
 });
+
+describe("originales que unifican varias líneas del CV", () => {
+  const cv = `Rafa Duarte
+Desarrollador Backend
+
+Colosal Systems (2024-2026)
+• Usé Node.js y PostgreSQL.
+• Desarrollé endpoints REST con Node.js.
+• Escribí endpoints REST con Express.`;
+
+  it("verifica un original compuesto por dos líneas contiguas", () => {
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "Desarrollé endpoints REST con Node.js.\nEscribí endpoints REST con Express.",
+          proposal: "Desarrollé endpoints REST con Node.js y Express.",
+          reason: "Unifica responsabilidades repetidas en una sola línea.",
+          evidence: "Desarrollé endpoints REST con Node.js.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(1);
+    expect(resultado.suggestions[0]?.proposal).toBe("Desarrollé endpoints REST con Node.js y Express.");
+  });
+
+  it("descarta un original de una sola línea cuando la propuesta absorbe la otra línea", () => {
+    // Hallazgo del caso 6: la propuesta unifica dos líneas pero `original` cita solo una;
+    // aceptarla dejaría la segunda línea en el CV y la duplicaría.
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "Desarrollé endpoints REST con Node.js.",
+          proposal: "Desarrollé endpoints REST con Node.js y Express.",
+          reason: "Unifica responsabilidades repetidas en una sola línea.",
+          evidence: "Desarrollé endpoints REST con Node.js.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(0);
+  });
+
+  it("descarta un original inexistente en el CV", () => {
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "Desarrollé aplicaciones móviles con Swift.",
+          proposal: "Desarrollé aplicaciones móviles con Swift y Kotlin.",
+          reason: "Amplía el alcance.",
+          evidence: "Desarrollé endpoints REST con Node.js.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(0);
+  });
+
+  it("las sugerencias válidas siguen verificándose igual que antes", () => {
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          // Mejora respaldada: añade contexto de empresa presente en el propio CV.
+          original: "Usé Node.js y PostgreSQL.",
+          proposal: "Usé Node.js y PostgreSQL en servicios backend.",
+          reason: "Añade el contexto del puesto.",
+          evidence: "Desarrollador Backend",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(1);
+    expect(resultado.suggestions[0]?.nuanceReview).toBe(false);
+    expect(resultado.suggestions[0]?.hasPlaceholder).toBe(false);
+    expect(resultado.suggestions[0]?.numberReview).toBe(false);
+  });
+
+  it("no descarta cuando el fragmento compartido con otra línea es corto", () => {
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          // «Corail» no está aquí: comparte «Node.js» (1 palabra) con las otras líneas.
+          original: "Usé Node.js y PostgreSQL.",
+          proposal: "Usé Node.js y PostgreSQL para la capa de datos.",
+          reason: "Claridad.",
+          evidence: "Usé Node.js y PostgreSQL.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(1);
+  });
+});
