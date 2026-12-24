@@ -4,26 +4,31 @@ Breve y vigente. Reemplaza lo obsoleto; no es un diario.
 
 ## Estado
 
-Proyecto inicializado (Next.js 16, React 19, Zod 4, Vitest 5). Paso 1 implementado: `src/modules/analyzer` (schemas, prompt, verificación de evidencia y servicio) probado solo con fixtures ficticios. Sin cliente de OpenRouter todavía.
+Pasos 1 y 2 (parcial) implementados. `src/modules/analyzer` y el cliente de OpenRouter (`src/lib/ai`: errores tipados y cliente) probados con fixtures ficticios y `fetch` simulado. La solicitud real con datos ficticios ya se ejecutó y la respuesta cumplió el schema. Sin Route Handler ni rate limit todavía.
 
 ## Decisiones
 
 - Next.js full stack; sin NestJS ni arquitectura hexagonal.
 - Sin base de datos remota ni autenticación en el MVP.
-- LLM vía OpenRouter, solo desde el servidor; modelo en `OPENROUTER_MODEL`.
-  - Pruebas iniciales: Claude Haiku 5.5 (verificar identificador exacto y endpoint con ZDR + structured outputs antes de integrar en el paso 2).
+- LLM vía OpenRouter (`https://openrouter.ai/api/v1/chat/completions`), solo desde el servidor; API key y modelo solo desde `OPENROUTER_API_KEY` y `OPENROUTER_MODEL` (`.env.local`).
+- Enrutamiento obligatorio e irrebatible por solicitud: `provider: { data_collection: "deny", require_parameters: true, zdr: true }`. Si ningún proveedor cumple, OpenRouter devuelve error: se falla, no se relaja.
+- Structured Outputs con `response_format: { type: "json_schema", json_schema: { name, strict: true, schema } }`. El cliente recibe el JSON Schema como argumento y devuelve `Promise<unknown>`; `crearGeneradorLlm` lo enlaza como `generar` de `analizarCv` sin acoplar módulos.
+- Zod 4 → JSON Schema verificado con pruebas contra el subconjunto estricto (`additionalProperties: false`, todo en `required`, nullable como `anyOf` + `{type: "null"}`, arrays con `items`, enums). `superRefine` y `.trim()` no bloquean la conversión (los refinamientos no se representan; Zod valida después).
+- El cliente elimina la clave de metadatos `$schema` antes de enviar (algunos proveedores la rechazan en modo estricto); no toca ninguna restricción real.
+- `hasPlaceholder`: marca cualquier texto entre corchetes de la propuesta ausente en el CV normalizado, no solo patrones conocidos como `[X%]`.
+- Reintento: solo el de `analizarCv`. `crearGeneradorLlm` devuelve `null` ante contenido no JSON válido (el schema del analyzer rechaza null y reintenta una vez) sin que `analizarCv` conozca OpenRouter. Respuestas truncadas (`finish_reason` distinto de `"stop"`, p. ej. `"length"`) y errores de transporte, timeout, HTTP y configuración se propagan sin reintento. Ninguno es error de transporte.
+- `ErrorHttpOpenRouter` conserva solo estado y código del proveedor; nunca texto libre del proveedor ni contenido sensible.
+- `max_tokens` por opción explícita (por defecto 4096) y timeout por `AbortController` (por defecto 60 s, configurable).
+- `tsconfig` con `allowImportingTsExtensions` (compatible con `noEmit`): el script de prueba se ejecuta con el soporte nativo de TS de Node 26 (type stripping), sin dependencias nuevas; requiere imports relativos con extensión `.ts`.
 - Puntaje calculado en código: (matched + 0.5 × partial) / total × 100, redondeado; sin requisitos, `null`.
 - Respuesta del LLM validada con Zod; las claves extra se ignoran (Zod es la validación real).
 - Requisito `matched`/`partial` cuya evidencia no se verifica en el CV se degrada a `missing`.
-- Reintento único solo si la respuesta no cumple el schema; errores de transporte sin reintento. Rate limit: en el Route Handler (paso 2).
 - Verificación de evidencia por palabras completas con límites Unicode (`\p{L}\p{N}_+#`), tras normalizar (NFKC, minúsculas, espacios/saltos, comillas, viñetas, guion a final de línea).
-- Sugerencias: `numberReview` (cifras nuevas) y `hasPlaceholder` (`[X%]`) son marcas separadas.
 - CV y vacante viajan al LLM como JSON (`JSON.stringify`) en el mensaje de usuario; sin delimitadores XML.
-- En cada solicitud a OpenRouter: `provider: { data_collection: "deny", zdr: true }` + `require_parameters: true`.
 
 ## Siguiente paso
 
-Paso 2: verificar identificador y endpoint (ZDR + structured outputs) de Claude Haiku 5.5; cliente de OpenRouter y Route Handler con rate limit, probados con datos ficticios.
+Route Handler con rate limit, usando `crearGeneradorLlm(z.toJSONSchema(respuestaLlmSchema))`.
 
 ## Pendiente
 

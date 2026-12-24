@@ -135,6 +135,40 @@ export const LLM_PLACEHOLDER: RespuestaLlm = {
   ],
 };
 
+/**
+ * Respuesta cuyas propuestas contienen placeholders genéricos: cualquier corchete
+ * cuyo contenido no aparece en el CV se marca, esté o no en un patrón conocido.
+ */
+export const LLM_PLACEHOLDER_GENERICO: RespuestaLlm = {
+  requirements: [],
+  suggestions: [
+    {
+      original: "Gestioné un equipo de 4 personas.",
+      proposal: "Gestioné un equipo de [N usuarios].",
+      reason: "El usuario debe completar el dato.",
+      evidence: "Gestioné un equipo de 4 personas.",
+    },
+    {
+      original: "Desplegué servicios con Docker y Redis.",
+      proposal: "Desplegué [número] servicios con Docker.",
+      reason: "El usuario debe completar el dato.",
+      evidence: "Desplegué servicios con Docker y Redis.",
+    },
+    {
+      original: "Migré la base de datos de MySQL a PostgreSQL.",
+      proposal: "Migré la base de datos, reduciendo [X%] los tiempos de consulta.",
+      reason: "El usuario debe completar el dato.",
+      evidence: "Migré la base de datos de MySQL a PostgreSQL.",
+    },
+    {
+      original: "Corail Software (2021-2024)",
+      proposal: "Corail Software [2021-2024]",
+      reason: "Formato alternativo de las fechas.",
+      evidence: "Corail Software (2021-2024)",
+    },
+  ],
+};
+
 /** CV con texto de inyección de instrucciones. */
 export const CV_INYECCION = `${CV_FICTICIO}
 

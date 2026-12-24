@@ -4,6 +4,7 @@ import {
   LLM_EVIDENCIA_INVENTADA,
   LLM_NUMERO_NUEVO,
   LLM_PLACEHOLDER,
+  LLM_PLACEHOLDER_GENERICO,
   LLM_VALIDA,
 } from "./fixtures";
 import type { RespuestaLlm } from "./schemas";
@@ -67,9 +68,40 @@ describe("verificarAnalisis", () => {
 
   it("marca placeholders con hasPlaceholder y no el contenido literal entre corchetes", () => {
     const resultado = verificarAnalisis(LLM_PLACEHOLDER, CV_FICTICIO);
-    // [X] y [X%] son placeholders; [2021-2024] es contenido literal.
+    // [X] y [X%] son placeholders; el contenido de [2021-2024] sí aparece en el CV.
     expect(resultado.suggestions.map((s) => s.hasPlaceholder)).toEqual([true, true, false]);
     expect(resultado.suggestions.map((s) => s.numberReview)).toEqual([false, false, false]);
+  });
+
+  it("marca cualquier corchete ausente del CV, no solo patrones conocidos", () => {
+    const resultado = verificarAnalisis(LLM_PLACEHOLDER_GENERICO, CV_FICTICIO);
+    expect(resultado.suggestions.map((s) => s.hasPlaceholder)).toEqual([true, true, true, false]);
+  });
+
+  it("no marca el corchete cuyo mismo texto sí aparece en el CV original", () => {
+    const cv = `Dana Torres
+Corail Software [2021-2024]
+• Gestioné un equipo de 4 personas.`;
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "Corail Software [2021-2024]",
+          proposal: "Corail Software [2021-2024] — Backend",
+          reason: "Añade el rol.",
+          evidence: "Corail Software [2021-2024]",
+        },
+        {
+          original: "Gestioné un equipo de 4 personas.",
+          proposal: "Gestioné un equipo de [4] personas en [ciudad].",
+          reason: "El usuario debe completar la ciudad.",
+          evidence: "Gestioné un equipo de 4 personas.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    // [2021-2024] está en el CV; [4] también (aunque con otro formato), [ciudad] no.
+    expect(resultado.suggestions.map((s) => s.hasPlaceholder)).toEqual([false, true]);
   });
 
   it("calcula el puntaje (matched + 0.5 × partial) / total, redondeado", () => {

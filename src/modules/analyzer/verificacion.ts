@@ -7,13 +7,22 @@ import {
   type SugerenciaVerificada,
 } from "./schemas";
 
+/** Texto entre corchetes: [X], [N usuarios], [2021-2024], … */
+const CORCHETES = /\[([^\[\]\n]+)\]/g;
+
 /**
- * Placeholder que el usuario debe completar, tipo [X%] (constitution.md).
- * Marca corchetes que contienen señales de placeholder (X, %, _); deja fuera
- * contenido literal entre corchetes como [2021] o [Node.js]. Prefiere falsos
- * negativos leves a dejar pasar un placeholder sin resolver.
+ * Placeholder que el usuario debe completar (constitution.md).
+ * Marca cualquier texto entre corchetes de la propuesta que no aparezca en el CV
+ * original normalizado, sin limitarse a patrones conocidos como [X%]; el contenido
+ * que sí aparece en el CV (p. ej. [2021-2024] si el CV contiene 2021-2024) no se marca.
  */
-const PLACEHOLDER = /\[[^\[\]\n]{0,28}[Xx%_][^\[\]\n]{0,28}\]/;
+function tienePlaceholder(propuesta: string, cvTexto: string): boolean {
+  for (const [, contenido] of propuesta.matchAll(CORCHETES)) {
+    if (contenido.trim().length === 0) continue;
+    if (!contieneFrase(cvTexto, contenido)) return true;
+  }
+  return false;
+}
 
 /**
  * Verifica la respuesta del LLM contra el CV y calcula el puntaje:
@@ -41,7 +50,7 @@ export function verificarAnalisis(respuesta: RespuestaLlm, cvTexto: string): Res
     sugerencias.push({
       ...sugerencia,
       numberReview: cifrasDe(sugerencia.proposal).some((cifra) => !cifrasOriginales.has(cifra)),
-      hasPlaceholder: PLACEHOLDER.test(sugerencia.proposal),
+      hasPlaceholder: tienePlaceholder(sugerencia.proposal, cvTexto),
     });
   }
 

@@ -58,7 +58,7 @@ export type RespuestaLlm = z.infer<typeof respuestaLlmSchema>;
 export const sugerenciaVerificadaSchema = sugerenciaSchema.extend({
   /** La propuesta introduce una cifra ausente en el texto original. */
   numberReview: z.boolean(),
-  /** La propuesta contiene un placeholder tipo [X%] que el usuario debe resolver. */
+  /** La propuesta contiene texto entre corchetes ausente en el CV (placeholder tipo [X%]) que el usuario debe resolver. */
   hasPlaceholder: z.boolean(),
 });
 export type SugerenciaVerificada = z.infer<typeof sugerenciaVerificadaSchema>;
