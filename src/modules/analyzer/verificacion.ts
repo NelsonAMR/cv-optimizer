@@ -1,4 +1,5 @@
 import { cifrasDe, contieneFrase } from "./evidencia.ts";
+import { normalizarTexto } from "./normalizar.ts";
 import {
   resultadoAnalisisSchema,
   type Requisito,
@@ -25,10 +26,68 @@ function tienePlaceholder(propuesta: string, cvTexto: string): boolean {
 }
 
 /**
+ * Expresiones limitantes de matiz, en español e inglés. Lista conservadora y
+ * deliberadamente pequeña: busca evitar falsos positivos y no pretende cubrir
+ * toda la semántica (eso lo resuelve la revisión humana, no las expresiones
+ * regulares). Si el original contiene una y la propuesta la elimina, la
+ * sugerencia se conserva y se marca con `nuanceReview`.
+ */
+const MATICES: readonly string[] = [
+  // Frecuencia.
+  "a veces",
+  "en ocasiones",
+  "ocasionalmente",
+  "algunas veces",
+  "occasionally",
+  "sometimes",
+  "at times",
+  // Nivel de conocimiento.
+  "conocimientos básicos",
+  "nociones básicas",
+  "basic knowledge",
+  "basic understanding",
+  // Participación y apoyo.
+  "participé",
+  "participó",
+  "colaboré",
+  "colaboró",
+  "apoyé",
+  "apoyó",
+  "ayudé",
+  "ayudó",
+  "participated",
+  "collaborated",
+  "supported",
+  "assisted",
+  "helped",
+  // Alcance.
+  "algunos",
+  "algunas",
+  "varios",
+  "varias",
+  "pocos",
+  "pocas",
+  "some",
+  "a few",
+  // Autonomía.
+  "bajo supervisión",
+  "con supervisión",
+  "under supervision",
+];
+
+/** ¿La propuesta elimina alguna expresión limitante presente en el original? */
+function eliminaMatiz(original: string, propuesta: string): boolean {
+  return MATICES.some((matiz) => contieneFrase(original, matiz) && !contieneFrase(propuesta, matiz));
+}
+
+/**
  * Verifica la respuesta del LLM contra el CV y calcula el puntaje:
- * - Descarta sugerencias cuyo texto original o evidencia no estén en el CV.
+ * - Descarta sugerencias cuyo texto original o evidencia no estén en el CV,
+ *   y las que tras normalizar no cambian nada respecto al texto original.
  * - Degrada a missing los requisitos matched/partial con evidencia no verificable.
- * - Marca cifras nuevas (numberReview) y placeholders (hasPlaceholder).
+ * - Marca cifras nuevas (numberReview), placeholders (hasPlaceholder) y posibles
+ *   matices eliminados (nuanceReview); los dos primeros se marcan sin descartar,
+ *   y un matiz eliminado también conserva la sugerencia para revisión humana.
  */
 export function verificarAnalisis(respuesta: RespuestaLlm, cvTexto: string): ResultadoAnalisis {
   const requisitos: Requisito[] = respuesta.requirements.map((requisito) => {
@@ -46,11 +105,15 @@ export function verificarAnalisis(respuesta: RespuestaLlm, cvTexto: string): Res
   for (const sugerencia of respuesta.suggestions) {
     if (!contieneFrase(cvTexto, sugerencia.original)) continue;
     if (!contieneFrase(cvTexto, sugerencia.evidence)) continue;
+    // Sin cambio real: la propuesta es el mismo texto tras normalizar (espacios,
+    // mayúsculas, saltos de línea). No se usa similitud semántica, solo igualdad.
+    if (normalizarTexto(sugerencia.proposal) === normalizarTexto(sugerencia.original)) continue;
     const cifrasOriginales = new Set(cifrasDe(sugerencia.original));
     sugerencias.push({
       ...sugerencia,
       numberReview: cifrasDe(sugerencia.proposal).some((cifra) => !cifrasOriginales.has(cifra)),
       hasPlaceholder: tienePlaceholder(sugerencia.proposal, cvTexto),
+      nuanceReview: eliminaMatiz(sugerencia.original, sugerencia.proposal),
     });
   }
 

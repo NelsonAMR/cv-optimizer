@@ -104,6 +104,47 @@ Corail Software [2021-2024]
     expect(resultado.suggestions.map((s) => s.hasPlaceholder)).toEqual([false, true]);
   });
 
+  it("descarta sugerencias sin cambio real tras normalizar y conserva las mejoras reales", () => {
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          // Texto idéntico: se descarta.
+          original: "Gestioné un equipo de 4 personas.",
+          proposal: "Gestioné un equipo de 4 personas.",
+          reason: "Sin cambios.",
+          evidence: "Gestioné un equipo de 4 personas.",
+        },
+        {
+          // Diferencias de espacios: normalizado es idéntico, se descarta.
+          original: "Desplegué servicios con Docker y Redis.",
+          proposal: "Desplegué   servicios\tcon Docker y  Redis.",
+          reason: "Solo espacios.",
+          evidence: "Desplegué servicios con Docker y Redis.",
+        },
+        {
+          // Diferencias de mayúsculas y minúsculas: se descarta.
+          original: "Diseñé y mantuve servicios con Node.js y PostgreSQL.",
+          proposal: "DISEÑÉ Y MANTUVE SERVICIOS CON NODE.JS Y POSTGRESQL.",
+          reason: "Solo mayúsculas.",
+          evidence: "Diseñé y mantuve servicios con Node.js y PostgreSQL.",
+        },
+        {
+          // Mejora real: se conserva.
+          original: "Gestioné un equipo de 4 personas.",
+          proposal: "Gestioné y lideré un equipo de 4 personas.",
+          reason: "La vacante valora liderar equipos.",
+          evidence: "Gestioné un equipo de 4 personas.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, CV_FICTICIO);
+    expect(resultado.suggestions).toHaveLength(1);
+    expect(resultado.suggestions[0]?.proposal).toBe("Gestioné y lideré un equipo de 4 personas.");
+    expect(resultado.suggestions[0]?.numberReview).toBe(false);
+    expect(resultado.suggestions[0]?.hasPlaceholder).toBe(false);
+  });
+
   it("calcula el puntaje (matched + 0.5 × partial) / total, redondeado", () => {
     const resultado = verificarAnalisis(LLM_VALIDA, CV_FICTICIO);
     expect(resultado.score).toBe(70);
@@ -129,5 +170,144 @@ Corail Software [2021-2024]
     const cv = 'Gestión: “Gestioné un equipo de\n4 personas.”';
     const resultado = verificarAnalisis(respuesta, cv);
     expect(resultado.suggestions).toHaveLength(1);
+  });
+});
+
+describe("detección conservadora de matices eliminados (nuanceReview)", () => {
+  it("conserva la sugerencia y la marca cuando la propuesta elimina «a veces»", () => {
+    const cv = `Dana Torres
+A veces desplegué con Docker.`;
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "A veces desplegué con Docker.",
+          proposal: "Desplegué servicios con Docker.",
+          reason: "Concreta la responsabilidad.",
+          evidence: "A veces desplegué con Docker.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(1);
+    const sugerencia = resultado.suggestions[0];
+    expect(sugerencia?.nuanceReview).toBe(true);
+    expect(sugerencia?.numberReview).toBe(false);
+    expect(sugerencia?.hasPlaceholder).toBe(false);
+  });
+
+  it("detecta matices en inglés (frecuencia y participación)", () => {
+    const cv = "Dana Torres\nI occasionally wrote automated tests.";
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "I occasionally wrote automated tests.",
+          proposal: "I wrote automated tests.",
+          reason: "Claridad.",
+          evidence: "I occasionally wrote automated tests.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(1);
+    expect(resultado.suggestions[0]?.nuanceReview).toBe(true);
+  });
+
+  it("marca la eliminación de un limitador de nivel de conocimiento", () => {
+    const cv = "Dana Torres\nConocimientos básicos de Kubernetes.";
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "Conocimientos básicos de Kubernetes.",
+          proposal: "Experiencia avanzada con Kubernetes.",
+          reason: "Fortalece la descripción.",
+          evidence: "Conocimientos básicos de Kubernetes.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(1);
+    expect(resultado.suggestions[0]?.nuanceReview).toBe(true);
+  });
+
+  it("no marca cuando la propuesta conserva las expresiones limitantes", () => {
+    const cv = `Dana Torres
+A veces desplegué con Docker.
+Participé en varios proyectos de datos.`;
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "A veces desplegué con Docker.",
+          proposal: "A veces desplegué contenedores con Docker.",
+          reason: "Claridad.",
+          evidence: "A veces desplegué con Docker.",
+        },
+        {
+          original: "Participé en varios proyectos de datos.",
+          proposal: "Participé en varios proyectos de datos del equipo de backend.",
+          reason: "Claridad.",
+          evidence: "Participé en varios proyectos de datos.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions.map((s) => s.nuanceReview)).toEqual([false, false]);
+  });
+
+  it("no marca sugerencias cuyo original no tiene expresiones limitantes", () => {
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "Desarrollé endpoints con Node.js y Express.",
+          proposal: "Desarrollé endpoints REST con Node.js y Express.",
+          reason: "Especificidad.",
+          evidence: "Desarrollé endpoints con Node.js y Express.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, CV_FICTICIO);
+    expect(resultado.suggestions[0]?.nuanceReview).toBe(false);
+  });
+
+  it("las marcas son independientes: un matiz y un placeholder pueden coexistir", () => {
+    const cv = "Dana Torres\nA veces desplegué con Docker.";
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "A veces desplegué con Docker.",
+          proposal: "Desplegué el [X%] de los servicios con Docker.",
+          reason: "Cuantifica con un dato que completa el usuario.",
+          evidence: "A veces desplegué con Docker.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    const sugerencia = resultado.suggestions[0];
+    expect(sugerencia?.nuanceReview).toBe(true);
+    expect(sugerencia?.hasPlaceholder).toBe(true);
+    expect(sugerencia?.numberReview).toBe(false);
+  });
+
+  it("no relaja la verificación de evidencia aunque la propuesta elimine un matiz", () => {
+    const cv = "Dana Torres\nA veces desplegué con Docker.";
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "A veces desplegué con Docker.",
+          proposal: "Desplegué servicios con Docker.",
+          reason: "Claridad.",
+          // Evidencia inventada: no está en el CV, así que se descarta igualmente.
+          evidence: "Desplegué clústeres de Kubernetes en producción.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(0);
   });
 });

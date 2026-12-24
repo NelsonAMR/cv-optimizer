@@ -170,6 +170,23 @@ describe("solicitarLlm", () => {
     expect(fetchSimulado).toHaveBeenCalledTimes(1);
   });
 
+  it("extrae el coste de usage.cost, donde lo reporta OpenRouter", async () => {
+    fetchSimulado.mockResolvedValue(
+      respuestaChat(JSON.stringify({ eleccion: "x" }), {
+        model: MODELO,
+        provider: "proveedor-ficticio",
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, cost: 0.002 },
+      }),
+    );
+
+    const { metadatos } = await solicitarLlm({ system: "s", user: "u" }, ESQUEMA);
+
+    expect(metadatos.coste).toBe(0.002);
+    expect(metadatos.tokensEntrada).toBe(10);
+    expect(metadatos.tokensSalida).toBe(5);
+    expect(metadatos.tokensTotal).toBe(15);
+  });
+
   it("deja en null los metadatos que la API no incluye", async () => {
     fetchSimulado.mockResolvedValue(respuestaChat(JSON.stringify({ eleccion: "x" })));
     const { metadatos } = await solicitarLlm({ system: "s", user: "u" }, ESQUEMA);

@@ -247,7 +247,9 @@ function extraerMetadatos(crudo: unknown): MetadatosLlm {
     tokensEntrada: numeroOpcional(uso.prompt_tokens),
     tokensSalida: numeroOpcional(uso.completion_tokens),
     tokensTotal: numeroOpcional(uso.total_tokens),
-    coste: numeroOpcional(cuerpo.cost),
+    // OpenRouter reporta el coste dentro de usage (usage.cost); el campo de nivel
+    // superior es la forma antigua y se conserva como alternativa. Nunca se inventa.
+    coste: numeroOpcional(uso.cost) ?? numeroOpcional(cuerpo.cost),
   };
 }
 

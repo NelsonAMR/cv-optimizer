@@ -60,6 +60,8 @@ export const sugerenciaVerificadaSchema = sugerenciaSchema.extend({
   numberReview: z.boolean(),
   /** La propuesta contiene texto entre corchetes ausente en el CV (placeholder tipo [X%]) que el usuario debe resolver. */
   hasPlaceholder: z.boolean(),
+  /** La propuesta podría eliminar una expresión limitante del original (frecuencia, nivel, alcance, participación, responsabilidad o autonomía); requiere revisión humana. */
+  nuanceReview: z.boolean(),
 });
 export type SugerenciaVerificada = z.infer<typeof sugerenciaVerificadaSchema>;
 
