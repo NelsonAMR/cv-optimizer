@@ -13,7 +13,7 @@ import {
   ErrorTimeoutOpenRouter,
   ErrorTransporteOpenRouter,
 } from "./errores";
-import type { EsquemaJson } from "./openrouter";
+import type { EsquemaJson, InformeSolicitudLlm } from "./openrouter";
 import {
   MAX_TOKENS_POR_DEFECTO,
   URL_CHAT_COMPLETIONS,
@@ -312,6 +312,95 @@ describe("crearGeneradorLlm", () => {
     delete process.env.OPENROUTER_API_KEY;
     const configuracion = await esperarError(crearGeneradorLlm(ESQUEMA)({ system: "s", user: "u" }));
     expect(configuracion).toBeInstanceOf(ErrorConfiguracionOpenRouter);
+  });
+});
+
+describe("informe de solicitudes del generador", () => {
+  it("el callback opcional reporta cada solicitud, incluido el reintento, sin cambiar el resultado", async () => {
+    const esquema = z.toJSONSchema(respuestaLlmSchema) as unknown as EsquemaJson;
+    fetchSimulado
+      .mockResolvedValueOnce(respuestaChat("{ eleccion: "))
+      .mockResolvedValueOnce(
+        respuestaChat(JSON.stringify(LLM_VALIDA), {
+          model: MODELO,
+          provider: "proveedor-ficticio",
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          cost: 0.002,
+        }),
+      );
+    const informes: InformeSolicitudLlm[] = [];
+    const generador = crearGeneradorLlm(esquema, undefined, (informe) => {
+      informes.push(informe);
+    });
+
+    const resultado = await analizarCv(ENTRADA_FICTICIA, generador);
+
+    expect(resultado.score).toBe(70);
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+    expect(informes).toHaveLength(2);
+    expect(informes[0]).toEqual({ exitosa: false, metadatos: null });
+    expect(informes[1]?.exitosa).toBe(true);
+    expect(informes[1]?.metadatos?.coste).toBe(0.002);
+  });
+
+  it("el callback reporta también las solicitudes cuyo error se propaga", async () => {
+    fetchSimulado.mockResolvedValue(respuestaTruncada());
+    const informes: InformeSolicitudLlm[] = [];
+    const generador = crearGeneradorLlm(ESQUEMA, undefined, (informe) => {
+      informes.push(informe);
+    });
+
+    const error = await esperarError(generador({ system: "s", user: "u" }));
+
+    expect(error).toBeInstanceOf(ErrorRespuestaTruncadaOpenRouter);
+    expect(informes).toEqual([{ exitosa: false, metadatos: null }]);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+  });
+
+  it("un callback que lanza tras una respuesta exitosa no altera el resultado y notifica una sola vez", async () => {
+    const esquema = z.toJSONSchema(respuestaLlmSchema) as unknown as EsquemaJson;
+    fetchSimulado.mockResolvedValue(respuestaChat(JSON.stringify(LLM_VALIDA)));
+    let notificaciones = 0;
+    const generador = crearGeneradorLlm(esquema, undefined, () => {
+      notificaciones++;
+      throw new Error("el observador falla, dato ficticio");
+    });
+
+    const resultado = await analizarCv(ENTRADA_FICTICIA, generador);
+
+    expect(resultado.score).toBe(70);
+    expect(notificaciones).toBe(1);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+  });
+
+  it("un callback que lanza tras un error de OpenRouter conserva el error original y notifica una sola vez", async () => {
+    fetchSimulado.mockResolvedValue(respuestaTruncada());
+    let notificaciones = 0;
+    const generador = crearGeneradorLlm(ESQUEMA, undefined, () => {
+      notificaciones++;
+      throw new Error("el observador falla, dato ficticio");
+    });
+
+    const error = await esperarError(generador({ system: "s", user: "u" }));
+
+    // El error original del generador, no el del callback.
+    expect(error).toBeInstanceOf(ErrorRespuestaTruncadaOpenRouter);
+    expect(error.message).toContain("truncada");
+    expect(notificaciones).toBe(1);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+  });
+
+  it("un callback que lanza ante contenido no JSON válido no altera el null del generador", async () => {
+    fetchSimulado.mockResolvedValue(respuestaChat("{ eleccion: "));
+    let notificaciones = 0;
+    const generador = crearGeneradorLlm(ESQUEMA, undefined, () => {
+      notificaciones++;
+      throw new Error("el observador falla, dato ficticio");
+    });
+
+    expect(await generador({ system: "s", user: "u" })).toBeNull();
+    expect(notificaciones).toBe(1);
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
   });
 });
 

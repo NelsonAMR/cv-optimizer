@@ -1,7 +1,7 @@
-import { ErrorEntradaInvalida, ErrorRespuestaInvalida } from "./errores";
-import { construirPrompt, type PromptAnalizador } from "./prompt";
-import { entradaAnalizadorSchema, respuestaLlmSchema, type ResultadoAnalisis } from "./schemas";
-import { verificarAnalisis } from "./verificacion";
+import { ErrorEntradaInvalida, ErrorRespuestaInvalida } from "./errores.ts";
+import { construirPrompt, type PromptAnalizador } from "./prompt.ts";
+import { entradaAnalizadorSchema, respuestaLlmSchema, type ResultadoAnalisis } from "./schemas.ts";
+import { verificarAnalisis } from "./verificacion.ts";
 
 /** Genera la respuesta cruda del LLM. La implementación real es el cliente de OpenRouter (paso 2). */
 export type GenerarLlm = (prompt: PromptAnalizador) => Promise<unknown>;

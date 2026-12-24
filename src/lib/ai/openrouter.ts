@@ -266,20 +266,57 @@ export async function generarLlm(
 }
 
 /**
+ * Resultado de cada solicitud del generador: si produjo un resultado y los
+ * metadatos que incluyó la API. `metadatos` es null cuando la solicitud falló
+ * sin una respuesta procesable.
+ */
+export interface InformeSolicitudLlm {
+  readonly exitosa: boolean;
+  readonly metadatos: MetadatosLlm | null;
+}
+
+/**
+ * Notifica al observador, aislado del generador: si el callback lanza, su
+ * error se descarta y nunca altera el resultado ni el error original. Se
+ * llama exactamente una vez por solicitud, sea exitosa o no.
+ */
+function notificarAlFinalizar(
+  alFinalizar: ((informe: InformeSolicitudLlm) => void) | undefined,
+  informe: InformeSolicitudLlm,
+): void {
+  if (alFinalizar === undefined) return;
+  try {
+    alFinalizar(informe);
+  } catch {
+    // Aislado a propósito: el callback solo observa; su fallo no se registra
+    // (constitution.md: sin efectos colaterales sobre el resultado original).
+  }
+}
+
+/**
  * Enlaza el esquema y las opciones al cliente, para usarlo como `generar` de
  * `analizarCv`. Ante un contenido que no es JSON válido devuelve `null`, para
  * que `analizarCv` aplique su único reintento sin conocer OpenRouter (su schema
  * no acepta null). Las respuestas truncadas y los errores de transporte,
  * timeout, HTTP y configuración se propagan sin reintento.
+ *
+ * `alFinalizar` es opcional y solo observa: se llama exactamente una vez por
+ * solicitud, sea exitosa o no, con los metadatos disponibles (null si la API
+ * no los incluyó o la solicitud falló). Está aislado: si lanza, su error se
+ * descarta y no altera el resultado ni el error original del generador.
  */
 export function crearGeneradorLlm(
   esquema: EsquemaJson,
   opciones?: OpcionesLlm,
+  alFinalizar?: (informe: InformeSolicitudLlm) => void,
 ): (solicitud: SolicitudLlm) => Promise<unknown> {
   return async (solicitud) => {
     try {
-      return await generarLlm(solicitud, esquema, opciones);
+      const { resultado, metadatos } = await solicitarLlm(solicitud, esquema, opciones);
+      notificarAlFinalizar(alFinalizar, { exitosa: true, metadatos });
+      return resultado;
     } catch (error) {
+      notificarAlFinalizar(alFinalizar, { exitosa: false, metadatos: null });
       if (error instanceof ErrorRespuestaInvalidaOpenRouter) return null;
       throw error;
     }

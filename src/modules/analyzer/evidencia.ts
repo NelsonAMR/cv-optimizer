@@ -4,7 +4,7 @@
  * Ambos textos se normalizan antes de comparar.
  */
 
-import { normalizarTexto } from "./normalizar";
+import { normalizarTexto } from "./normalizar.ts";
 
 /** Caracteres que cuentan como parte de una palabra al marcar los límites. */
 const PALABRA = "[\\p{L}\\p{N}_+#]";

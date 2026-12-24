@@ -1,11 +1,11 @@
-import { cifrasDe, contieneFrase } from "./evidencia";
+import { cifrasDe, contieneFrase } from "./evidencia.ts";
 import {
   resultadoAnalisisSchema,
   type Requisito,
   type RespuestaLlm,
   type ResultadoAnalisis,
   type SugerenciaVerificada,
-} from "./schemas";
+} from "./schemas.ts";
 
 /** Texto entre corchetes: [X], [N usuarios], [2021-2024], … */
 const CORCHETES = /\[([^\[\]\n]+)\]/g;
