@@ -134,6 +134,48 @@ function absorbeLineaAjena(original: string, propuesta: string, cvTexto: string)
   return false;
 }
 
+/** Advertencias de una propuesta frente a su original y al CV. */
+export type AdvertenciasPropuesta = {
+  /** La propuesta introduce una cifra ausente en el texto original. */
+  numberReview: boolean;
+  /** La propuesta contiene un placeholder que el usuario debe resolver. */
+  hasPlaceholder: boolean;
+  /** La propuesta podría eliminar una expresión limitante del original. */
+  nuanceReview: boolean;
+  /** La propuesta absorbe un fragmento sustancial de una línea que `original` no cubre. */
+  absorbeLineaAjena: boolean;
+};
+
+/**
+ * Advertencias de una propuesta calculadas con exactamente la misma lógica que
+ * `verificarAnalisis`; sin reglas duplicadas. En `verificarAnalisis`,
+ * `absorbeLineaAjena` descarta la sugerencia; al revisar una edición del
+ * usuario es una advertencia, no un bloqueo (decisión del usuario).
+ */
+function calcularAdvertencias(original: string, propuesta: string, cvTexto: string): AdvertenciasPropuesta {
+  const cifrasOriginales = new Set(cifrasDe(original));
+  return {
+    numberReview: cifrasDe(propuesta).some((cifra) => !cifrasOriginales.has(cifra)),
+    hasPlaceholder: tienePlaceholder(propuesta, cvTexto),
+    nuanceReview: eliminaMatiz(original, propuesta),
+    absorbeLineaAjena: absorbeLineaAjena(original, propuesta, cvTexto),
+  };
+}
+
+/**
+ * Recalcula las advertencias de una sugerencia cuando el usuario edita su
+ * propuesta. Reutiliza la lógica de `verificarAnalisis` sin alterarla: la
+ * propuesta editada no pasa a estar «verificada» por el analyzer, solo se
+ * recalculan las advertencias para que el usuario decida con información.
+ */
+export function reverificarPropuesta(
+  sugerencia: Pick<SugerenciaVerificada, "original">,
+  propuesta: string,
+  cvTexto: string,
+): AdvertenciasPropuesta {
+  return calcularAdvertencias(sugerencia.original, propuesta, cvTexto);
+}
+
 /**
  * Verifica la respuesta del LLM contra el CV y calcula el puntaje:
  * - Descarta sugerencias cuyo texto original o evidencia no estén en el CV,
@@ -164,13 +206,13 @@ export function verificarAnalisis(respuesta: RespuestaLlm, cvTexto: string): Res
     if (normalizarTexto(sugerencia.proposal) === normalizarTexto(sugerencia.original)) continue;
     // La propuesta no puede absorber contenido de líneas que `original` no
     // reemplaza: aceptarla duplicaría esas líneas en el CV.
-    if (absorbeLineaAjena(sugerencia.original, sugerencia.proposal, cvTexto)) continue;
-    const cifrasOriginales = new Set(cifrasDe(sugerencia.original));
+    const advertencias = calcularAdvertencias(sugerencia.original, sugerencia.proposal, cvTexto);
+    if (advertencias.absorbeLineaAjena) continue;
     sugerencias.push({
       ...sugerencia,
-      numberReview: cifrasDe(sugerencia.proposal).some((cifra) => !cifrasOriginales.has(cifra)),
-      hasPlaceholder: tienePlaceholder(sugerencia.proposal, cvTexto),
-      nuanceReview: eliminaMatiz(sugerencia.original, sugerencia.proposal),
+      numberReview: advertencias.numberReview,
+      hasPlaceholder: advertencias.hasPlaceholder,
+      nuanceReview: advertencias.nuanceReview,
     });
   }
 

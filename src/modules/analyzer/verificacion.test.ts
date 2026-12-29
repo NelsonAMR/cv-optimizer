@@ -8,7 +8,8 @@ import {
   LLM_VALIDA,
 } from "./fixtures";
 import type { RespuestaLlm } from "./schemas";
-import { verificarAnalisis } from "./verificacion";
+import type { SugerenciaVerificada } from "./schemas";
+import { reverificarPropuesta, verificarAnalisis } from "./verificacion";
 
 describe("verificarAnalisis", () => {
   it("degrada a missing los requisitos que inventan evidencia", () => {
@@ -407,5 +408,84 @@ Colosal Systems (2024-2026)
     };
     const resultado = verificarAnalisis(respuesta, cv);
     expect(resultado.suggestions).toHaveLength(1);
+  });
+});
+
+describe("reverificarPropuesta (ediciones del usuario)", () => {
+  /** Sugerencia verificada base, coherente con CV_FICTICIO. */
+  const sugerenciaBase: SugerenciaVerificada = {
+    original: "Gestioné un equipo de 4 personas.",
+    proposal: "Gestioné y lideré un equipo de 4 personas.",
+    reason: "La vacante valora liderar equipos.",
+    evidence: "Gestioné un equipo de 4 personas.",
+    numberReview: false,
+    hasPlaceholder: false,
+    nuanceReview: false,
+  };
+
+  it("detecta una cifra nueva introducida al editar", () => {
+    const advertencias = reverificarPropuesta(
+      sugerenciaBase,
+      "Gestioné un equipo de 12 personas.",
+      CV_FICTICIO,
+    );
+    expect(advertencias.numberReview).toBe(true);
+    expect(advertencias.hasPlaceholder).toBe(false);
+    expect(advertencias.nuanceReview).toBe(false);
+    expect(advertencias.absorbeLineaAjena).toBe(false);
+  });
+
+  it("detecta un placeholder introducido al editar", () => {
+    const advertencias = reverificarPropuesta(
+      sugerenciaBase,
+      "Gestioné un equipo de [N] personas.",
+      CV_FICTICIO,
+    );
+    expect(advertencias.hasPlaceholder).toBe(true);
+  });
+
+  it("no marca como placeholder un corchete cuyo contenido sí está en el CV", () => {
+    const advertencias = reverificarPropuesta(
+      sugerenciaBase,
+      "Gestioné un equipo de 4 personas en Corail Software [2021-2024].",
+      CV_FICTICIO,
+    );
+    expect(advertencias.hasPlaceholder).toBe(false);
+  });
+
+  it("detecta la eliminación de un matiz limitante al editar", () => {
+    const sugerencia: SugerenciaVerificada = {
+      ...sugerenciaBase,
+      original: "A veces desplegué con Docker.",
+      proposal: "A veces desplegué contenedores con Docker.",
+      evidence: "Desplegué servicios con Docker y Redis.",
+    };
+    const advertencias = reverificarPropuesta(sugerencia, "Desplegué contenedores con Docker.", CV_FICTICIO);
+    expect(advertencias.nuanceReview).toBe(true);
+  });
+
+  it("detecta que la edición absorbe una línea ajena del CV (advertencia, no bloqueo)", () => {
+    // El CV tiene «Diseñé y mantuve servicios con Node.js y PostgreSQL.» en otra
+    // línea; una edición que absorba ese fragmento duplicaría la línea al aceptar.
+    const advertencias = reverificarPropuesta(
+      sugerenciaBase,
+      "Gestioné y lideré un equipo de 4 personas en servicios con Node.js y PostgreSQL.",
+      CV_FICTICIO,
+    );
+    expect(advertencias.absorbeLineaAjena).toBe(true);
+  });
+
+  it("una edición sin advertencias las deja todas en false", () => {
+    const advertencias = reverificarPropuesta(
+      sugerenciaBase,
+      "Gestioné y lideré un equipo de 4 personas en Corail Software.",
+      CV_FICTICIO,
+    );
+    expect(advertencias).toEqual({
+      numberReview: false,
+      hasPlaceholder: false,
+      nuanceReview: false,
+      absorbeLineaAjena: false,
+    });
   });
 });
