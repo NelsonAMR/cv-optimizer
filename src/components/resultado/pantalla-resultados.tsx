@@ -24,13 +24,23 @@ import {
  * Pantalla de resultados y revisión: puntaje estimado, requisitos detectados y
  * sugerencias que el usuario acepta, edita o rechaza sin volver a llamar al LLM.
  * El CV original permanece accesible y nunca se sobrescribe.
+ *
+ * Dos modos, siempre distinguibles: la demo (`esDemo`, página /resultados)
+ * muestra el indicador de datos ficticios y vuelve al inicio; los resultados
+ * reales no lo muestran y «Volver a la entrada» conserva lo introducido.
  */
 export function PantallaResultados({
   cvTexto,
   resultado,
+  esDemo = false,
+  onVolver,
 }: {
   cvTexto: string;
   resultado: ResultadoAnalisis;
+  /** Modo demostración con datos ficticios: indicador visible y enlace a «/». */
+  esDemo?: boolean;
+  /** Resultados reales: volver a la entrada conservando la sesión, sin recargar. */
+  onVolver?: () => void;
 }) {
   const [estado, dispatch] = useReducer(
     reductorRevision,
@@ -38,19 +48,34 @@ export function PantallaResultados({
     crearEstadoRevision,
   );
 
+  const volver =
+    onVolver !== undefined ? (
+      <button
+        type="button"
+        onClick={onVolver}
+        className="flex w-fit items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <ArrowLeft className="size-4" aria-hidden="true" />
+        Volver a la entrada
+      </button>
+    ) : (
+      <Link
+        href="/"
+        className="flex w-fit items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <ArrowLeft className="size-4" aria-hidden="true" />
+        Volver al inicio
+      </Link>
+    );
+
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-4 py-10">
-      <IndicadorDemo />
+      {esDemo ? <IndicadorDemo /> : null}
 
       <header className="flex flex-col gap-3">
-        <Link
-          href="/"
-          className="flex w-fit items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          Volver al inicio
-        </Link>
-        <h1 className="font-heading text-3xl font-bold leading-tight tracking-tight text-foreground sm:text-4xl">
+        {volver}
+        {/* Enfocable solo por código: el cambio de vista de FlujoAnalisis lo recibe para anunciar la pantalla (SPA de una página). */}
+        <h1 tabIndex={-1} className="font-heading text-3xl font-bold leading-tight tracking-tight text-foreground sm:text-4xl">
           Resultados del análisis
         </h1>
         <p className="max-w-xl text-muted-foreground">

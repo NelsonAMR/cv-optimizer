@@ -1,16 +1,20 @@
 "use client";
 
 import { useRef, useState, type DragEvent } from "react";
-import { FileText, FileUp, Info, X } from "lucide-react";
+import { CheckCircle2, FileText, FileUp, LoaderCircle, X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
-
-/** Límite de archivo (docs/product/MVP.md, sección Entrada). */
-export const LIMITE_ARCHIVO = 5 * 1024 * 1024;
+import { LIMITE_ARCHIVO } from "@/lib/documents/limites.ts";
+import type { EstadoExtraccion } from "./estado-extraccion.ts";
 
 const EXTENSIONES = new Set([".pdf", ".docx"]);
+// El MIME del navegador es solo un filtro de conveniencia: el servidor decide
+// por la firma del contenido. Además de los canónicos se aceptan ZIP genérico
+// y octet-stream, porque algunos sistemas etiquetan así los .docx reales.
 const MIMES = new Set([
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/zip",
+  "application/octet-stream",
 ]);
 
 function extensionDe(nombre: string): string {
@@ -26,9 +30,10 @@ function formatearTamano(bytes: number): string {
 }
 
 /**
- * Validación razonable en el cliente (extensión, tipo MIME y tamaño). No
- * sustituye la validación futura en el servidor, y en esta etapa no se lee ni
- * se procesa el contenido del archivo: la extracción se habilitará después.
+ * Validación razonable en el cliente (extensión, tipo MIME y tamaño): filtra
+ * errores obvios antes de subir nada. No es la validación real: el servidor
+ * impone su propio tope y decide el formato por la firma del contenido, no
+ * por la extensión ni el MIME.
  */
 function validar(candidato: File): string | null {
   if (!EXTENSIONES.has(extensionDe(candidato.name))) {
@@ -43,19 +48,32 @@ function validar(candidato: File): string | null {
   return null;
 }
 
-/** Carga del CV como archivo: explorador o arrastrar y soltar, con ficha del archivo. */
+/**
+ * Carga del CV como archivo: explorador o arrastrar y soltar, con ficha del
+ * archivo. Elegir uno dispara automáticamente la extracción del texto
+ * (POST /api/extract, solo a nuestro servidor); el análisis nunca ocurre
+ * solo: lo decide el usuario con «Analizar mi CV». Si la extracción falla, se
+ * puede elegir otro archivo o cambiar a «Pegar texto».
+ */
 export function CargaArchivo({
   archivo,
   onCambiar,
+  estado,
+  deshabilitado = false,
 }: {
   archivo: File | null;
   onCambiar: (archivo: File | null) => void;
+  /** Estado de la extracción del archivo actual, propiedad de FlujoAnalisis. */
+  estado: EstadoExtraccion;
+  /** Bloquea la selección y la extracción durante un análisis en curso. */
+  deshabilitado?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [arrastrando, setArrastrando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function seleccionar(lista: FileList | null) {
+    if (deshabilitado) return;
     const candidato = lista?.[0];
     if (!candidato) return;
     // Un archivo inválido no sustituye al válido que ya estuviera seleccionado.
@@ -104,7 +122,9 @@ export function CargaArchivo({
             <br />
             o selecciónalo desde tu equipo.
           </p>
-          <Button onClick={() => inputRef.current?.click()}>Elegir archivo</Button>
+          <Button onClick={() => inputRef.current?.click()} disabled={deshabilitado}>
+            Elegir archivo
+          </Button>
         </div>
       ) : (
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
@@ -127,18 +147,38 @@ export function CargaArchivo({
                 onCambiar(null);
                 setError(null);
               }}
+              disabled={deshabilitado}
               aria-label={`Quitar el archivo ${archivo.name}`}
             >
               <X />
             </Button>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              Todavía no se ha leído el contenido del archivo: la extracción del texto se
-              habilitará en una siguiente etapa.
-            </p>
-            <Button variant="outline" size="sm" onClick={() => inputRef.current?.click()}>
+            {estado.fase === "extrayendo" ? (
+              <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                Extrayendo el texto del archivo…
+              </p>
+            ) : estado.fase === "completada" ? (
+              <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success-text" aria-hidden="true" />
+                Texto extraído: revísalo en el editor de abajo antes de analizar.
+              </p>
+            ) : estado.fase === "error" ? (
+              <p role="alert" className="text-sm text-danger-text">
+                {estado.mensaje}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                La extracción se canceló al editar el texto: se analizará el texto del editor.
+              </p>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => inputRef.current?.click()}
+              disabled={deshabilitado}
+            >
               Sustituir archivo
             </Button>
           </div>

@@ -17,11 +17,14 @@ const PESTANAS: ReadonlyArray<{ modalidad: Modalidad; etiqueta: string }> = [
 export function SelectorModalidad({
   modalidad,
   onCambiar,
+  deshabilitado = false,
   panelArchivo,
   panelTexto,
 }: {
   modalidad: Modalidad;
   onCambiar: (modalidad: Modalidad) => void;
+  /** Bloquea el cambio de modalidad, p. ej. con una solicitud en curso. */
+  deshabilitado?: boolean;
   panelArchivo: ReactNode;
   panelTexto: ReactNode;
 }) {
@@ -66,6 +69,7 @@ export function SelectorModalidad({
               aria-selected={activa}
               aria-controls={idPanel(posible)}
               tabIndex={activa ? 0 : -1}
+              disabled={deshabilitado}
               onClick={() => onCambiar(posible)}
               onKeyDown={(evento) => alPulsarTecla(evento, posible)}
               className={

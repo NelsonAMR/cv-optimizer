@@ -1,31 +1,72 @@
 "use client";
 
-import { useState } from "react";
+import { esEntradaAnalizable } from "@/lib/analizar.ts";
 import { LIMITE_CV, LIMITE_VACANTE } from "@/modules/analyzer/schemas.ts";
 import { AccionesEntrada } from "./acciones-entrada.tsx";
 import { AvisoPrivacidad } from "./aviso-privacidad.tsx";
 import { CargaArchivo } from "./carga-archivo.tsx";
+import type { EstadoExtraccion } from "./estado-extraccion.ts";
 import { EditorTexto } from "./editor-texto.tsx";
 import { SelectorModalidad, type Modalidad } from "./selector-modalidad.tsx";
 
 /**
  * Punto de entrada de la aplicación: CV (archivo o texto) y descripción de la
- * vacante. El estado es local y efímero: solo vive mientras el usuario está en
- * esta pantalla y nunca se envía a un servidor (esta etapa es solo frontend).
+ * vacante. Presentacional: todo el estado vive en FlujoAnalisis para que
+ * «Volver a la entrada» no pierda la sesión. Al elegir un archivo, el texto se
+ * extrae automáticamente en POST /api/extract (solo a nuestro servidor: el
+ * archivo nunca va a OpenRouter) y se abre en un editor compartido por ambas
+ * pestañas; ese texto se envía únicamente al pulsar «Analizar mi CV»
+ * (POST /api/analyze).
  */
-export function PantallaEntrada() {
-  const [modalidad, setModalidad] = useState<Modalidad>("archivo");
-  const [archivo, setArchivo] = useState<File | null>(null);
-  const [cvTexto, setCvTexto] = useState("");
-  const [vacanteTexto, setVacanteTexto] = useState("");
-
+export function PantallaEntrada({
+  modalidad,
+  onCambiarModalidad,
+  archivo,
+  onCambiarArchivo,
+  estadoExtraccion,
+  cvTexto,
+  onCambiarCv,
+  vacanteTexto,
+  onCambiarVacante,
+  cargando,
+  error,
+  onAnalizar,
+}: {
+  modalidad: Modalidad;
+  onCambiarModalidad: (modalidad: Modalidad) => void;
+  archivo: File | null;
+  onCambiarArchivo: (archivo: File | null) => void;
+  /** Estado de la extracción del archivo actual. */
+  estadoExtraccion: EstadoExtraccion;
+  cvTexto: string;
+  onCambiarCv: (valor: string) => void;
+  vacanteTexto: string;
+  onCambiarVacante: (valor: string) => void;
+  /** Una solicitud de análisis está en curso: se bloquean las ediciones para que el resultado corresponda exactamente a lo enviado. */
+  cargando: boolean;
+  /** Mensaje fijo del último fallo del análisis; null si no hay fallo pendiente. */
+  error: string | null;
+  onAnalizar: () => void;
+}) {
   const tieneDatos =
     archivo !== null || cvTexto.trim().length > 0 || vacanteTexto.trim().length > 0;
+  // La habilitación es la regla del schema del analyzer, la misma que valida
+  // el servidor, y vale en ambas pestañas: el CV siempre es este editor.
+  const puedeAnalizar = esEntradaAnalizable(cvTexto, vacanteTexto);
+
+  // Aviso de recorte: visible mientras el texto venga de una extracción que
+  // excedió el límite, también tras cambiar a «Pegar texto». Habla del
+  // documento (hecho pasado): el texto actual puede haberse editado.
+  const avisoTruncado =
+    estadoExtraccion.fase === "completada" && estadoExtraccion.excedeLimite
+      ? `El documento tiene ${estadoExtraccion.totalCaracteres.toLocaleString("es")} caracteres y solo se extrajeron los primeros ${LIMITE_CV.toLocaleString("es")}: falta contenido del final. Revisa qué queda fuera o pega en «Pegar texto» el texto que prefieras analizar (hasta ${LIMITE_CV.toLocaleString("es")} caracteres).`
+      : null;
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-10 px-4 py-10 sm:py-14">
       <header className="flex flex-col gap-3">
-        <h1 className="font-heading text-4xl font-bold leading-[1.05] tracking-tight text-foreground sm:text-5xl">
+        {/* Enfocable solo por código: el cambio de vista de FlujoAnalisis lo recibe para anunciar la pantalla (SPA de una página). */}
+        <h1 tabIndex={-1} className="font-heading text-4xl font-bold leading-[1.05] tracking-tight text-foreground sm:text-5xl">
           Tu CV, afinado para la vacante que quieres<span className="text-coral" aria-hidden="true">.</span>
         </h1>
         <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
@@ -49,17 +90,41 @@ export function PantallaEntrada() {
         </p>
         <SelectorModalidad
           modalidad={modalidad}
-          onCambiar={setModalidad}
-          panelArchivo={<CargaArchivo archivo={archivo} onCambiar={setArchivo} />}
+          onCambiar={onCambiarModalidad}
+          deshabilitado={cargando}
+          panelArchivo={
+            <div className="flex flex-col gap-4">
+              <CargaArchivo
+                archivo={archivo}
+                onCambiar={onCambiarArchivo}
+                estado={estadoExtraccion}
+                deshabilitado={cargando}
+              />
+              {estadoExtraccion.fase === "completada" && (
+                <EditorTexto
+                  etiqueta="Texto extraído de tu CV"
+                  valor={cvTexto}
+                  onCambiar={onCambiarCv}
+                  limite={LIMITE_CV}
+                  filas={12}
+                  descripcion="Revisa y corrige el texto extraído antes de analizar: el análisis usará exactamente este texto."
+                  aviso={avisoTruncado}
+                  deshabilitado={cargando}
+                />
+              )}
+            </div>
+          }
           panelTexto={
             <EditorTexto
               etiqueta="Texto de tu CV"
               valor={cvTexto}
-              onCambiar={setCvTexto}
+              onCambiar={onCambiarCv}
               limite={LIMITE_CV}
               filas={12}
               placeholder={"Pega aquí el texto completo de tu CV…\n\nIncluye tu experiencia, formación, habilidades e idiomas."}
-              descripcion="Pega el contenido de tu CV tal como está: podrás corregirlo antes de analizar en la versión conectada."
+              descripcion="Pega el contenido de tu CV tal como está: el análisis usará exactamente este texto."
+              aviso={avisoTruncado}
+              deshabilitado={cargando}
             />
           }
         />
@@ -77,17 +142,26 @@ export function PantallaEntrada() {
         <EditorTexto
           etiqueta="Descripción de la vacante"
           valor={vacanteTexto}
-          onCambiar={setVacanteTexto}
+          onCambiar={onCambiarVacante}
           limite={LIMITE_VACANTE}
           filas={8}
           placeholder="Pega aquí la descripción completa de la oferta laboral: responsabilidades, requisitos, tecnologías y lo que pida la empresa."
           descripcion="La publicación de la vacante contra la que se comparará tu CV."
+          deshabilitado={cargando}
         />
       </section>
 
       <AvisoPrivacidad />
 
-      <AccionesEntrada tieneDatos={tieneDatos} />
+      <AccionesEntrada
+        tieneDatos={tieneDatos}
+        modalidad={modalidad}
+        estadoExtraccion={estadoExtraccion}
+        puedeAnalizar={puedeAnalizar}
+        cargando={cargando}
+        error={error}
+        onAnalizar={onAnalizar}
+      />
     </div>
   );
 }

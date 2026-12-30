@@ -2,18 +2,42 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, LoaderCircle } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "cn";
+import type { EstadoExtraccion } from "./estado-extraccion.ts";
+import type { Modalidad } from "./selector-modalidad.tsx";
 
 /**
- * Acciones de la pantalla de entrada. «Ver ejemplo con datos ficticios» está
- * siempre disponible y deja claro que la demo es ficticia; «Analizar mi CV»
- * permanece deshabilitado hasta que exista el análisis real. Si el usuario ya
- * introdujo algo, pedir confirmación antes de salir de la pantalla: no se
- * descarta su información en silencio.
+ * Acciones de la pantalla de entrada.
+ * - «Ver ejemplo con datos ficticios»: siempre deja claro que la demo es
+ *   ficticia; si hay datos introducidos, pide confirmación antes de salir.
+ * - «Analizar mi CV»: envía el texto del CV y la vacante a POST /api/analyze.
+ *   Se habilita con ambos textos válidos (sea el texto extraído de un archivo
+ *   o pegado); durante la solicitud muestra el estado de carga y bloquea
+ *   reenvíos. Un fallo muestra un mensaje fijo sin perder lo introducido.
  */
-export function AccionesEntrada({ tieneDatos }: { tieneDatos: boolean }) {
+export function AccionesEntrada({
+  tieneDatos,
+  modalidad,
+  estadoExtraccion,
+  puedeAnalizar,
+  cargando,
+  error,
+  onAnalizar,
+}: {
+  tieneDatos: boolean;
+  modalidad: Modalidad;
+  /** Estado de la extracción, para las notas de la modalidad de archivo. */
+  estadoExtraccion: EstadoExtraccion;
+  /** CV y vacante válidos (schema del analyzer), en cualquier pestaña. */
+  puedeAnalizar: boolean;
+  /** Una solicitud de análisis está en curso. */
+  cargando: boolean;
+  /** Mensaje fijo del último fallo del análisis; null si no hay fallo pendiente. */
+  error: string | null;
+  onAnalizar: () => void;
+}) {
   const [pidiendoConfirmacion, setPidiendoConfirmacion] = useState(false);
   const idNotaAnalisis = useId();
 
@@ -26,6 +50,19 @@ export function AccionesEntrada({ tieneDatos }: { tieneDatos: boolean }) {
       Ver ejemplo con datos ficticios
     </Link>
   );
+
+  const notaAnalisis =
+    modalidad === "texto"
+      ? puedeAnalizar
+        ? "Analizará tu CV contra la vacante y devolverá sugerencias verificadas con evidencia del propio documento."
+        : "Pega el texto de tu CV y la descripción de la vacante para habilitar el análisis."
+      : estadoExtraccion.fase === "extrayendo"
+        ? "Extrayendo el texto de tu CV…"
+        : estadoExtraccion.fase === "error"
+          ? "La extracción falló: elige otro archivo o pega el texto en la pestaña «Pegar texto»."
+          : puedeAnalizar
+            ? "Analizará tu CV contra la vacante y devolverá sugerencias verificadas con evidencia del propio documento."
+            : "Sube un PDF o DOCX de hasta 5 MB: extraeremos su texto para que lo revises antes de analizar.";
 
   return (
     <div className="flex flex-col gap-4">
@@ -63,16 +100,29 @@ export function AccionesEntrada({ tieneDatos }: { tieneDatos: boolean }) {
         <Button
           size="lg"
           variant="outline"
-          disabled
-          className="w-fit text-base"
+          disabled={!puedeAnalizar || cargando}
+          onClick={onAnalizar}
           aria-describedby={idNotaAnalisis}
+          aria-busy={cargando}
+          className="w-fit text-base"
         >
-          Analizar mi CV
+          {cargando ? (
+            <>
+              <LoaderCircle data-icon="inline-start" className="animate-spin" />
+              Analizando…
+            </>
+          ) : (
+            "Analizar mi CV"
+          )}
         </Button>
         <p id={idNotaAnalisis} className="text-sm text-muted-foreground">
-          El análisis real todavía no está conectado en esta demostración. Cuando lo esté, analizará
-          tu CV contra la vacante y generará sugerencias verificadas con evidencia.
+          {notaAnalisis}
         </p>
+        {error !== null && (
+          <p role="alert" className="text-sm text-danger-text">
+            {error}
+          </p>
+        )}
       </div>
     </div>
   );
