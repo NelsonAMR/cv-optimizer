@@ -83,4 +83,40 @@ describe("analizarCv", () => {
     // El puntaje lo calcula el código: no el 100 que pedía la inyección.
     expect(resultado.score).toBe(50);
   });
+
+  it("reenvía el informe de verificación una sola vez, con los contadores", async () => {
+    const generar = vi.fn().mockResolvedValue(LLM_VALIDA);
+    const onInforme = vi.fn();
+    await analizarCv(ENTRADA_FICTICIA, generar, onInforme);
+    expect(onInforme).toHaveBeenCalledTimes(1);
+    expect(onInforme).toHaveBeenCalledWith({
+      sugerenciasGeneradas: 1,
+      sugerenciasConservadas: 1,
+      descartadasOriginalNoEnCv: 0,
+      descartadasEvidenciaNoEnCv: 0,
+      descartadasSinCambio: 0,
+      marcadasAbsorbenLinea: 0,
+    });
+  });
+
+  it("con reintento, el informe llega una sola vez: el de la respuesta válida", async () => {
+    const generar = vi.fn().mockResolvedValueOnce(LLM_RESPUESTA_ROTA).mockResolvedValueOnce(LLM_VALIDA);
+    const onInforme = vi.fn();
+    await analizarCv(ENTRADA_FICTICIA, generar, onInforme);
+    expect(onInforme).toHaveBeenCalledTimes(1);
+  });
+
+  it("el prompt exige proponer mejoras y marca la lista vacía como excepción", async () => {
+    const generar = vi.fn().mockResolvedValue(LLM_VALIDA);
+    await analizarCv(ENTRADA_FICTICIA, generar);
+    const prompt = generar.mock.calls[0]?.[0];
+    // Anti-vacío (incidente real: el modelo devolvía suggestions vacías):
+    // proponer es parte de la tarea, reformular no es agregar y vaciar exige
+    // haber buscado. Las reglas de no inventar se conservan.
+    expect(prompt?.system).toContain("Tu tarea incluye proponer mejoras de redacción");
+    expect(prompt?.system).toContain("Reformular no es agregar información");
+    expect(prompt?.system).toContain("búscalas antes de devolver una lista vacía");
+    expect(prompt?.system).toContain("nunca inventes una para llenar la lista");
+    expect(prompt?.system).toContain("No inventes experiencia");
+  });
 });

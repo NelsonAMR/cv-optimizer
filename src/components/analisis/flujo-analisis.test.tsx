@@ -683,6 +683,12 @@ describe("PantallaResultados — demo frente a resultados reales", () => {
     expect(screen.queryByRole("button", { name: "Volver a la entrada" })).toBeNull();
   });
 
+  it("la demo conserva sus cinco sugerencias verificadas", () => {
+    // `RESULTADO_FICTICIO` se genera con `verificarAnalisis`: si el verificador
+    // descartara sugerencias legítimas, la demo se quedaría sin tarjetas.
+    expect(RESULTADO_FICTICIO.suggestions).toHaveLength(5);
+  });
+
   it("el flujo real nunca muestra el indicador de datos ficticios", async () => {
     const user = userEvent.setup();
     fetchSimulado.mockImplementation(() => Promise.resolve(respuestaValida()));

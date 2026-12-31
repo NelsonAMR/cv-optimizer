@@ -9,7 +9,7 @@ import {
 } from "./fixtures";
 import type { RespuestaLlm } from "./schemas";
 import type { SugerenciaVerificada } from "./schemas";
-import { reverificarPropuesta, verificarAnalisis } from "./verificacion";
+import { reverificarPropuesta, verificarAnalisis, type InformeVerificacion } from "./verificacion";
 
 describe("verificarAnalisis", () => {
   it("degrada a missing los requisitos que inventan evidencia", () => {
@@ -339,9 +339,10 @@ Colosal Systems (2024-2026)
     expect(resultado.suggestions[0]?.proposal).toBe("Desarrollé endpoints REST con Node.js y Express.");
   });
 
-  it("descarta un original de una sola línea cuando la propuesta absorbe la otra línea", () => {
+  it("conserva con advertencia un original de una sola línea cuando la propuesta absorbe la otra línea", () => {
     // Hallazgo del caso 6: la propuesta unifica dos líneas pero `original` cita solo una;
-    // aceptarla dejaría la segunda línea en el CV y la duplicaría.
+    // aceptarla dejaría la segunda línea en el CV y la duplicaría. Decisión del
+    // usuario: no se descarta en silencio; la UI exige confirmación explícita.
     const respuesta: RespuestaLlm = {
       requirements: [],
       suggestions: [
@@ -354,7 +355,12 @@ Colosal Systems (2024-2026)
       ],
     };
     const resultado = verificarAnalisis(respuesta, cv);
-    expect(resultado.suggestions).toHaveLength(0);
+    expect(resultado.suggestions).toHaveLength(1);
+    const sugerencia = resultado.suggestions[0];
+    expect(sugerencia).toBeDefined();
+    if (sugerencia === undefined) return;
+    // La advertencia que la UI recalcula y que bloquea la aceptación:
+    expect(reverificarPropuesta(sugerencia, sugerencia.proposal, cv).absorbeLineaAjena).toBe(true);
   });
 
   it("descarta un original inexistente en el CV", () => {
@@ -408,6 +414,156 @@ Colosal Systems (2024-2026)
     };
     const resultado = verificarAnalisis(respuesta, cv);
     expect(resultado.suggestions).toHaveLength(1);
+  });
+});
+
+describe("líneas del CV con prefijo de lista (viñeta, guion, raya, numeración)", () => {
+  /**
+   * Reformulación legítima de la línea fuente: conserva su cola sustantiva y
+   * solo cambia el prefijo de lista del CV. Sin el ajuste, la propia línea
+   * fuente no se reconocía como cubierta por `original` y la sugerencia se
+   * descartaba como si absorbiera una línea ajena.
+   */
+  function casoReformulacion(propio: string, vecino: string): { cv: string; respuesta: RespuestaLlm } {
+    return {
+      cv: `Nora Vela\n${propio} Escribí pruebas con Vitest y Jest.\n${vecino} Implementé APIs con Node.js y Express.`,
+      respuesta: {
+        requirements: [],
+        suggestions: [
+          {
+            original: "Escribí pruebas con Vitest y Jest.",
+            proposal: "Escribí pruebas automatizadas con Vitest y Jest.",
+            reason: "Concreta el tipo de pruebas.",
+            evidence: "Escribí pruebas con Vitest y Jest.",
+          },
+        ],
+      },
+    };
+  }
+
+  it("conserva la reformulación legítima de una línea con viñeta •", () => {
+    const { cv, respuesta } = casoReformulacion("•", "•");
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(1);
+    expect(resultado.suggestions[0]?.proposal).toBe("Escribí pruebas automatizadas con Vitest y Jest.");
+  });
+
+  it("conserva la reformulación legítima de una línea con guion -", () => {
+    const { cv, respuesta } = casoReformulacion("-", "-");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  it("conserva la reformulación legítima de una línea con raya –", () => {
+    const { cv, respuesta } = casoReformulacion("–", "–");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  it("conserva la reformulación legítima de una línea numerada", () => {
+    const { cv, respuesta } = casoReformulacion("1.", "2.");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  /** Como el caso 6, pero con prefijos de lista: la propuesta cita una línea y absorbe la vecina. */
+  function casoAbsorcion(propio: string, vecino: string): { cv: string; respuesta: RespuestaLlm } {
+    return {
+      cv: `Nora Vela\n${propio} Desarrollé endpoints REST con Node.js.\n${vecino} Escribió endpoints REST con Express.`,
+      respuesta: {
+        requirements: [],
+        suggestions: [
+          {
+            original: "Desarrollé endpoints REST con Node.js.",
+            proposal: "Desarrollé endpoints REST con Node.js y Express.",
+            reason: "Unifica responsabilidades repetidas en una sola línea.",
+            evidence: "Desarrollé endpoints REST con Node.js.",
+          },
+        ],
+      },
+    };
+  }
+
+  it("conserva con viñeta • la propuesta que absorbe la línea vecina", () => {
+    const { cv, respuesta } = casoAbsorcion("•", "•");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  it("conserva con guion - la propuesta que absorbe la línea vecina", () => {
+    const { cv, respuesta } = casoAbsorcion("-", "-");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  it("conserva con raya – la propuesta que absorbe la línea vecina", () => {
+    const { cv, respuesta } = casoAbsorcion("–", "–");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  it("conserva con numeración la propuesta que absorbe la línea vecina", () => {
+    const { cv, respuesta } = casoAbsorcion("1.", "2.");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  it("un original de dos líneas contiguas con guiones sigue verificándose", () => {
+    // `original` cita el bloque contiguo completo, incluido el guion interior de
+    // la segunda línea: ambas líneas se reconocen como cubiertas y la
+    // sugerencia sobrevive.
+    const cv = `Rafa Duarte\n- Desarrollé endpoints REST con Node.js.\n- Escribió endpoints REST con Express.`;
+    const respuesta: RespuestaLlm = {
+      requirements: [],
+      suggestions: [
+        {
+          original: "Desarrollé endpoints REST con Node.js.\n- Escribió endpoints REST con Express.",
+          proposal: "Desarrollé y escribí endpoints REST con Node.js y Express.",
+          reason: "Unifica responsabilidades repetidas en una sola línea.",
+          evidence: "Desarrollé endpoints REST con Node.js.",
+        },
+      ],
+    };
+    const resultado = verificarAnalisis(respuesta, cv);
+    expect(resultado.suggestions).toHaveLength(1);
+  });
+
+  /** Unificación de dos líneas contiguas citando el bloque sin los prefijos interiores del CV. */
+  function casoUnificacionSinPrefijoInterior(
+    propio: string,
+    vecino: string,
+  ): { cv: string; respuesta: RespuestaLlm } {
+    return {
+      cv: `Rafa Duarte\n${propio} Desarrollé endpoints REST con Node.js.\n${vecino} Escribió endpoints REST con Express.`,
+      respuesta: {
+        requirements: [],
+        suggestions: [
+          {
+            // `original` une ambas líneas sin copiar el prefijo de lista interior.
+            original: "Desarrollé endpoints REST con Node.js.\nEscribió endpoints REST con Express.",
+            proposal: "Desarrollé y escribí endpoints REST con Node.js y Express.",
+            reason: "Unifica responsabilidades repetidas en una sola línea.",
+            evidence: "Desarrollé endpoints REST con Node.js.",
+          },
+        ],
+      },
+    };
+  }
+
+  it("conserva la unificación de líneas con guion aunque «original» omita el guion interior", () => {
+    const { cv, respuesta } = casoUnificacionSinPrefijoInterior("-", "-");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  it("conserva la unificación de líneas con raya aunque «original» omita la raya interior", () => {
+    const { cv, respuesta } = casoUnificacionSinPrefijoInterior("–", "–");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  it("conserva la unificación de líneas numeradas aunque «original» omita la numeración interior", () => {
+    const { cv, respuesta } = casoUnificacionSinPrefijoInterior("1.", "2.");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(1);
+  });
+
+  it("descarta una unificación cuyo bloque no es contiguo en el CV", () => {
+    // Entre las dos líneas citadas hay una tercera: el bloque «original» no
+    // existe tal cual en el CV y la tolerancia a prefijos no lo crea.
+    const cv = `Rafa Duarte\n- Desarrollé endpoints REST con Node.js.\n- Configuré CI con GitHub Actions.\n- Escribió endpoints REST con Express.`;
+    const { respuesta } = casoUnificacionSinPrefijoInterior("-", "-");
+    expect(verificarAnalisis(respuesta, cv).suggestions).toHaveLength(0);
   });
 });
 
@@ -487,5 +643,74 @@ describe("reverificarPropuesta (ediciones del usuario)", () => {
       nuanceReview: false,
       absorbeLineaAjena: false,
     });
+  });
+});
+
+describe("informe de verificación (contadores enteros)", () => {
+  /** Una sugerencia por desenlace: conservada y una por motivo de descarte. */
+  const respuesta: RespuestaLlm = {
+    requirements: [],
+    suggestions: [
+      {
+        // Conservada: mejora respaldada por el CV.
+        original: "Gestioné un equipo de 4 personas.",
+        proposal: "Gestioné y lideré un equipo de 4 personas.",
+        reason: "La vacante valora liderar equipos.",
+        evidence: "Gestioné un equipo de 4 personas.",
+      },
+      {
+        // original_no_en_cv: el texto original no está en el CV.
+        original: "Trabajé en Google con Kubernetes.",
+        proposal: "Trabajé en Google con Kubernetes y AWS.",
+        reason: "La vacante pide cloud.",
+        evidence: "Trabajé en Google con Kubernetes.",
+      },
+      {
+        // evidencia_no_en_cv: el original sí está, la evidencia no.
+        original: "Desplegué servicios con Docker y Redis.",
+        proposal: "Desplegué servicios con Docker.",
+        reason: "Claridad.",
+        evidence: "Desplegué clústeres de Kubernetes en producción.",
+      },
+      {
+        // sin_cambio: la propuesta es el mismo texto.
+        original: "Diseñé y mantuve servicios con Node.js y PostgreSQL.",
+        proposal: "Diseñé y mantuve servicios con Node.js y PostgreSQL.",
+        reason: "Sin cambios.",
+        evidence: "Diseñé y mantuve servicios con Node.js y PostgreSQL.",
+      },
+      {
+        // absorben_linea: la propuesta absorbe otra línea del CV.
+        original: "Desarrollé endpoints con Node.js y Express.",
+        proposal:
+          "Desarrollé endpoints con Node.js y Express y mantuve servicios con Node.js y PostgreSQL.",
+        reason: "Unifica responsabilidades repetidas.",
+        evidence: "Desarrollé endpoints con Node.js y Express.",
+      },
+    ],
+  };
+
+  it("cuenta generadas, conservadas y descartes por motivo, sin perder ninguna", () => {
+    const informes: InformeVerificacion[] = [];
+    const resultado = verificarAnalisis(respuesta, CV_FICTICIO, (informe) => informes.push(informe));
+    expect(informes).toHaveLength(1);
+    expect(informes[0]).toEqual({
+      sugerenciasGeneradas: 5,
+      sugerenciasConservadas: 2,
+      descartadasOriginalNoEnCv: 1,
+      descartadasEvidenciaNoEnCv: 1,
+      descartadasSinCambio: 1,
+      marcadasAbsorbenLinea: 1,
+    });
+    // Invariante: generadas = conservadas + descartes (la marcada ya está entre
+    // las conservadas); nada se cuenta dos veces.
+    expect(resultado.suggestions).toHaveLength(2);
+  });
+
+  it("un observador que lanza no altera el resultado", () => {
+    const resultado = verificarAnalisis(LLM_VALIDA, CV_FICTICIO, () => {
+      throw new Error("observador ficticio roto");
+    });
+    expect(resultado.suggestions).toHaveLength(1);
   });
 });

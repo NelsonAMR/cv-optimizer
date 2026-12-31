@@ -36,6 +36,9 @@ afterAll(() => {
 });
 
 let fetchSimulado: ReturnType<typeof vi.fn>;
+// La instrumentación de la ruta (contadores enteros) escribe en consola: se
+// silencia en cada prueba y se comprueba explícitamente en su propio test.
+let espiaLog: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   process.env.OPENROUTER_API_KEY = CLAVE;
@@ -43,10 +46,12 @@ beforeEach(() => {
   fetchSimulado = vi.fn();
   vi.stubGlobal("fetch", fetchSimulado);
   limitadorTasa.reiniciar();
+  espiaLog = vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  espiaLog.mockRestore();
 });
 
 function peticion(cuerpo: string, cabeceras: Record<string, string> = {}): Request {
@@ -146,6 +151,39 @@ describe("POST /api/analyze — análisis", () => {
     expect(respuesta.status).toBe(200);
     await expect(respuesta.json()).resolves.toEqual(verificarAnalisis(LLM_VALIDA, CV_FICTICIO));
     expect(fetchSimulado).toHaveBeenCalledTimes(2);
+  });
+
+  it("registra en consola los contadores de verificación, solo enteros", async () => {
+    responderValidas();
+    const log = vi.mocked(console.log);
+
+    await POST(peticion(JSON.stringify(ENTRADA_FICTICIA)));
+
+    const lineas = log.mock.calls.map((llamada) => String(llamada[0]));
+    const linea = lineas.find((texto) => texto.startsWith("[analyze]"));
+    expect(linea).toBeDefined();
+    expect(linea).toContain("[analyze]");
+    expect(linea).toContain("generadas=1");
+    expect(linea).toContain("conservadas=1");
+    // Solo enteros con claves fijas: nada del CV ni de la respuesta del modelo.
+    expect(linea).not.toContain("Dana");
+  });
+
+  it("registra una línea por llamada al LLM, con enteros", async () => {
+    // La primera respuesta no es JSON válido (reintento): su línea sale con
+    // exitosa=0 y la segunda con exitosa=1. Los mocks no incluyen usage, así
+    // que los contadores de tokens no aparecen en la línea.
+    fetchSimulado
+      .mockResolvedValueOnce(respuestaChat("{ eleccion: "))
+      .mockResolvedValueOnce(respuestaChat(JSON.stringify(LLM_VALIDA)));
+    const log = vi.mocked(console.log);
+
+    await POST(peticion(JSON.stringify(ENTRADA_FICTICIA)));
+
+    const lineasLlm = log.mock.calls
+      .map((llamada) => String(llamada[0]))
+      .filter((texto) => texto.startsWith("[llm]"));
+    expect(lineasLlm).toEqual(["[llm] exitosa=0", "[llm] exitosa=1"]);
   });
 });
 

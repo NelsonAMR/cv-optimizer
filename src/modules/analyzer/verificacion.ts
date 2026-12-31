@@ -112,16 +112,54 @@ function tramoComun(a: readonly string[], b: readonly string[]): string[] {
 }
 
 /**
+ * Prefijo habitual de elemento de lista al inicio de una línea del CV:
+ * viñetas (•, ‣, ▪, ◦, ●, ○, ◗, ⁃, ·, ∙, *), guiones de cualquier ancho
+ * (-, ‐, ‑, ‒, –, —, ―, −) o numeración («3.», «3)», «(3)», «03.»). Es
+ * decoración de la línea, no contenido que la propuesta pueda absorber: se
+ * elimina una sola vez y solo al inicio de la línea, antes de comparar.
+ */
+const PREFIJO_LISTA =
+  /^(?:[\u2022\u2023\u2043\u00B7\u2219\u25AA\u25AB\u25E6\u25CF\u25CB\u25D7*\-\u2010\u2011\u2012\u2013\u2014\u2015\u2212]+|(?:\(\d{1,3}\)|\d{1,3}[.)]))[ \t]*/;
+
+/** La línea sin su prefijo de lista; vacía si la línea era solo el prefijo. */
+function sinPrefijoLista(linea: string): string {
+  return linea.replace(PREFIJO_LISTA, "");
+}
+
+/**
+ * ¿Está el bloque `original` en el CV? Primero la vía literal; si falla,
+ * reintenta la comparación con el prefijo de lista eliminado de cada línea de
+ * ambos textos: un `original` multi-línea que omite el guion o la numeración
+ * interior de las líneas del CV sigue siendo el bloque contiguo completo (la
+ * decoración no es contenido). El orden de las líneas se conserva al unirlas,
+ * así que un bloque no contiguo sigue sin verificar.
+ */
+function originalEnCv(cvTexto: string, original: string): boolean {
+  if (contieneFrase(cvTexto, original)) return true;
+  const sinPrefijosDeLista = (texto: string): string =>
+    texto
+      .split(/\r?\n/)
+      .map((linea) => sinPrefijoLista(linea.trim()))
+      .join(" ");
+  return contieneFrase(sinPrefijosDeLista(cvTexto), sinPrefijosDeLista(original));
+}
+
+/**
  * ¿La propuesta absorbe un fragmento sustancial de una línea del CV que `original`
  * no cubre? Aceptarla y reemplazar `original` dejaría esa línea en el CV y la
  * duplicaría (hallazgo del caso 6: unificar dos líneas citando solo una en
  * `original`). Detección conservadora por palabras consecutivas completas, tras
- * normalizar; no pretende entender la semántica. La sugerencia se descarta.
+ * normalizar; no pretende entender la semántica. La sugerencia no se
+ * descarta (decisión del usuario, 2026-12-30): se conserva y la interfaz exige
+ * confirmación explícita para aceptarla.
+ * El prefijo de lista de cada línea (viñeta, guion o numeración) no es
+ * contenido: se ignora al comparar, para que la línea fuente citada en
+ * `original` sin su prefijo no parezca una línea ajena absorbida.
  */
 function absorbeLineaAjena(original: string, propuesta: string, cvTexto: string): boolean {
   const lineas = cvTexto
     .split(/\r?\n/)
-    .map((linea) => linea.trim())
+    .map((linea) => sinPrefijoLista(linea.trim()))
     .filter((linea) => linea.length > 0);
   const palabrasPropuesta = palabrasDe(propuesta);
   for (const linea of lineas) {
@@ -148,9 +186,9 @@ export type AdvertenciasPropuesta = {
 
 /**
  * Advertencias de una propuesta calculadas con exactamente la misma lógica que
- * `verificarAnalisis`; sin reglas duplicadas. En `verificarAnalisis`,
- * `absorbeLineaAjena` descarta la sugerencia; al revisar una edición del
- * usuario es una advertencia, no un bloqueo (decisión del usuario).
+ * `verificarAnalisis`; sin reglas duplicadas. `absorbeLineaAjena` es una
+ * advertencia que exige confirmación, tanto al verificar la respuesta del
+ * modelo como al revisar una edición del usuario (nunca un bloqueo).
  */
 function calcularAdvertencias(original: string, propuesta: string, cvTexto: string): AdvertenciasPropuesta {
   const cifrasOriginales = new Set(cifrasDe(original));
@@ -176,16 +214,62 @@ export function reverificarPropuesta(
   return calcularAdvertencias(sugerencia.original, propuesta, cvTexto);
 }
 
+/** Contadores de la verificación de sugerencias: solo enteros, nunca contenido. */
+export interface InformeVerificacion {
+  /** Sugerencias que generó el modelo, antes de verificar. */
+  readonly sugerenciasGeneradas: number;
+  /** Sugerencias que pasaron todas las verificaciones. */
+  readonly sugerenciasConservadas: number;
+  /** Descartadas porque su texto original no está en el CV. */
+  readonly descartadasOriginalNoEnCv: number;
+  /** Descartadas porque su evidencia no está en el CV. */
+  readonly descartadasEvidenciaNoEnCv: number;
+  /** Descartadas porque la propuesta no cambia nada respecto al original. */
+  readonly descartadasSinCambio: number;
+  /** Conservadas con la advertencia de línea ajena: exigen confirmación para aceptarse. */
+  readonly marcadasAbsorbenLinea: number;
+}
+
+/**
+ * Notifica al observador, aislado de la verificación: si el callback lanza, su
+ * error se descarta y nunca altera el resultado. Se llama exactamente una vez
+ * por verificación y solo con enteros (constitution.md: nunca contenido del
+ * CV, la vacante ni la respuesta del modelo).
+ */
+function notificarInforme(
+  onInforme: ((informe: InformeVerificacion) => void) | undefined,
+  informe: InformeVerificacion,
+): void {
+  if (onInforme === undefined) return;
+  try {
+    onInforme(informe);
+  } catch {
+    // Aislado a propósito: el callback solo observa (mismo patrón que el
+    // informe de solicitudes del cliente de OpenRouter).
+  }
+}
+
 /**
  * Verifica la respuesta del LLM contra el CV y calcula el puntaje:
- * - Descarta sugerencias cuyo texto original o evidencia no estén en el CV,
- *   las que tras normalizar no cambian nada respecto al texto original y las
- *   que absorben contenido de líneas que `original` no reemplaza.
+ * - Descarta sugerencias cuyo texto original o evidencia no estén en el CV
+ *   (el original tolera que se omitan los prefijos de lista de las líneas que
+ *   une) y las que tras normalizar no cambian nada respecto al texto original.
+ * - Conserva, marcándolas, las que absorben contenido de líneas que
+ *   `original` no reemplaza: la interfaz recalcula la advertencia en cada
+ *   render y exige confirmación explícita para aceptarlas.
  * - Degrada a missing los requisitos matched/partial con evidencia no verificable.
  * - Marca para revisión humana, sin descartar, las cifras nuevas (numberReview),
  *   los placeholders (hasPlaceholder) y los posibles matices eliminados (nuanceReview).
+ *
+ * `onInforme` es opcional y solo observa: recibe una sola vez los contadores
+ * enteros de la verificación (generadas, conservadas y descartes por motivo);
+ * si lanza, su error se descarta. Nunca contenido, solo enteros.
  */
-export function verificarAnalisis(respuesta: RespuestaLlm, cvTexto: string): ResultadoAnalisis {
+export function verificarAnalisis(
+  respuesta: RespuestaLlm,
+  cvTexto: string,
+  onInforme?: (informe: InformeVerificacion) => void,
+): ResultadoAnalisis {
   const requisitos: Requisito[] = respuesta.requirements.map((requisito) => {
     if (
       requisito.status !== "missing" &&
@@ -198,16 +282,35 @@ export function verificarAnalisis(respuesta: RespuestaLlm, cvTexto: string): Res
   });
 
   const sugerencias: SugerenciaVerificada[] = [];
+  const descartes = {
+    originalNoEnCv: 0,
+    evidenciaNoEnCv: 0,
+    sinCambio: 0,
+  };
+  let marcadasAbsorbenLinea = 0;
   for (const sugerencia of respuesta.suggestions) {
-    if (!contieneFrase(cvTexto, sugerencia.original)) continue;
-    if (!contieneFrase(cvTexto, sugerencia.evidence)) continue;
+    if (!originalEnCv(cvTexto, sugerencia.original)) {
+      descartes.originalNoEnCv++;
+      continue;
+    }
+    if (!contieneFrase(cvTexto, sugerencia.evidence)) {
+      descartes.evidenciaNoEnCv++;
+      continue;
+    }
     // Sin cambio real: la propuesta es el mismo texto tras normalizar (espacios,
     // mayúsculas, saltos de línea). No se usa similitud semántica, solo igualdad.
-    if (normalizarTexto(sugerencia.proposal) === normalizarTexto(sugerencia.original)) continue;
-    // La propuesta no puede absorber contenido de líneas que `original` no
-    // reemplaza: aceptarla duplicaría esas líneas en el CV.
+    if (normalizarTexto(sugerencia.proposal) === normalizarTexto(sugerencia.original)) {
+      descartes.sinCambio++;
+      continue;
+    }
+    // La propuesta puede absorber contenido de líneas que `original` no
+    // reemplaza: aceptarla duplicaría esas líneas. No se descarta (decisión
+    // del usuario, 2026-12-30): la UI recalcula esta advertencia en cada
+    // render y exige confirmación explícita para aceptar.
     const advertencias = calcularAdvertencias(sugerencia.original, sugerencia.proposal, cvTexto);
-    if (advertencias.absorbeLineaAjena) continue;
+    if (advertencias.absorbeLineaAjena) {
+      marcadasAbsorbenLinea++;
+    }
     sugerencias.push({
       ...sugerencia,
       numberReview: advertencias.numberReview,
@@ -215,6 +318,15 @@ export function verificarAnalisis(respuesta: RespuestaLlm, cvTexto: string): Res
       nuanceReview: advertencias.nuanceReview,
     });
   }
+
+  notificarInforme(onInforme, {
+    sugerenciasGeneradas: respuesta.suggestions.length,
+    sugerenciasConservadas: sugerencias.length,
+    descartadasOriginalNoEnCv: descartes.originalNoEnCv,
+    descartadasEvidenciaNoEnCv: descartes.evidenciaNoEnCv,
+    descartadasSinCambio: descartes.sinCambio,
+    marcadasAbsorbenLinea,
+  });
 
   return resultadoAnalisisSchema.parse({
     score: calcularPuntaje(requisitos),

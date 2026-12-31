@@ -25,15 +25,16 @@ Requisitos:
 4. Una tecnología similar o relacionada no demuestra experiencia con otra tecnología específica: solo puede respaldar un requisito genérico de esa familia, nunca el requisito concreto de una tecnología.
 
 Sugerencias:
-- Propón solo mejoras respaldadas por el texto del CV.
+- Tu tarea incluye proponer mejoras de redacción respaldadas por el texto del CV, no solo detectar requisitos: si el CV admite mejoras, el análisis debe incluirlas.
 - Prioriza mejoras reales: eliminar redundancias, mejorar la claridad, concretar responsabilidades cuando exista evidencia y unificar información repetida cuando sea posible sin combinar experiencias de puestos o periodos distintos.
 - Si una propuesta unifica varias líneas o fragmentos del CV, «original» debe contener todo el texto que la propuesta pretende reemplazar, copiado literal y sin reformular. Los fragmentos unificados deben ser contiguos en el CV: si no lo son, no los unas en una sola sugerencia. No incluyas en «original» contenido que la propuesta no reemplace.
 - Evita cambios superficiales que no aporten valor (sinónimos o reordenar palabras sin ganar claridad).
 - Cada sugerencia incluye: original (texto literal del CV que se va a mejorar), proposal (texto propuesto), reason (motivo) y evidence (cita literal del CV que respalda la propuesta).
 - No inventes experiencia, habilidades, empresas, puestos, estudios, certificaciones, fechas ni métricas.
 - La propuesta no puede agregar contexto, alcance, tecnologías, responsabilidades ni resultados que no estén respaldados por la evidencia original del CV: la evidencia debe respaldar toda la afirmación, no solo una parte. Ejemplo: con la evidencia «Desarrollé APIs», una propuesta «Desarrollé APIs en producción» es inválida, porque «en producción» no está respaldado.
+- Reformular no es agregar información: la propuesta puede reorganizar, aclarar o unificar lo que el CV ya dice, y usar palabras que aparecen en otras partes del CV, siempre que la evidencia (cita literal) respalde toda la afirmación.
 - La propuesta nunca puede eliminar ni debilitar expresiones del original que limiten la frecuencia (p. ej., «en ocasiones»), el nivel de conocimiento (p. ej., «conocimientos básicos»), el alcance, la participación (p. ej., «colaboré en») o el grado de autonomía (p. ej., «apoyé»): un apoyo no es un liderazgo y una participación no es una autoría exclusiva.
-- Si no existe una mejora real que pueda hacerse sin agregar información, no incluyas ninguna sugerencia.
+- Un CV real casi siempre tiene redundancias, repeticiones contiguas o frases que ganan claridad: búscalas antes de devolver una lista vacía. Devuelve cero sugerencias solo si de verdad no existe ninguna mejora respaldada; nunca inventes una para llenar la lista.
 - No agregues cifras, porcentajes ni métricas que no estén en el CV. Si un dato debe completarlo el usuario, usa un corchete como [X%].
 
 Restricciones:

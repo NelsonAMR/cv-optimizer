@@ -12,8 +12,8 @@
  * - Posible matiz eliminado (`nuanceReview`): la propuesta quita «A veces».
  * - Placeholder (`hasPlaceholder`): propuesta con «[N]» que el usuario debe
  *   completar; bloquea la aceptación hasta resolverse por edición.
- * - Líneas ajenas: no puede venir de `verificarAnalisis` (descarta esas
- *   sugerencias), solo aparece al editar. La sugerencia «Diseñé y mantuve…» lo
+ * - Líneas ajenas: puede venir de `verificarAnalisis` (conserva la sugerencia
+ *   con la advertencia, sin aceptación hasta confirmar) o al editar. La sugerencia «Diseñé y mantuve…» lo
  *   demuestra: si se edita proponiendo, p. ej., «…y gestioné un equipo de 4
  *   personas.», `reverificarPropuesta` marca `absorbeLineaAjena` porque esa
  *   línea ya existe en el CV y aceptarla la duplicaría.

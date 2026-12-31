@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { crearGeneradorLlm } from "@/lib/ai/openrouter.ts";
-import type { EsquemaJson } from "@/lib/ai/openrouter.ts";
+import type { EsquemaJson, InformeSolicitudLlm } from "@/lib/ai/openrouter.ts";
 import { limitadorTasa } from "@/lib/rate-limit/limitar-tasa.ts";
 import { respuestaLlmSchema } from "@/modules/analyzer/schemas.ts";
 import { analizarCv } from "@/modules/analyzer/servicio.ts";
+import type { InformeVerificacion } from "@/modules/analyzer/verificacion.ts";
 import { mapearError, respuestaError } from "./errores-http.ts";
 
 /**
@@ -20,6 +21,8 @@ import { mapearError, respuestaError } from "./errores-http.ts";
  *   Structured Outputs viven en el cliente de OpenRouter; este handler no los
  *   relaja ni reintenta por su cuenta. Sin fallback.
  * - Nunca se registra el CV, la vacante, el prompt ni la respuesta del modelo.
+ *   Única excepción (aprobada): una línea de contadores enteros por análisis
+ *   (cuántas sugerencias se generaron, conservaron y descartaron por motivo).
  * - Las respuestas de error usan mensajes fijos (errores-http.ts); nunca
  *   contenido sensible.
  */
@@ -52,6 +55,7 @@ const MAXIMO_TOKENS_SALIDA = 8_192;
 const generar = crearGeneradorLlm(
   z.toJSONSchema(respuestaLlmSchema) as unknown as EsquemaJson,
   { maxTokens: MAXIMO_TOKENS_SALIDA },
+  informarSolicitudLlm,
 );
 
 /**
@@ -118,6 +122,41 @@ async function leerCuerpo(request: Request): Promise<string | null> {
   return new TextDecoder().decode(combinado);
 }
 
+/**
+ * Instrumentación de la verificación (aprobada por el usuario): loguea SOLO
+ * enteros, nunca contenido del CV, la vacante ni la respuesta del modelo
+ * (constitution.md, privacidad). Con una sola ejecución real distingue «el
+ * modelo no generó sugerencias» (generadas = 0) de los descartes por motivo.
+ */
+function informarVerificacion(informe: InformeVerificacion): void {
+  console.log(
+    `[analyze] generadas=${informe.sugerenciasGeneradas} conservadas=${informe.sugerenciasConservadas}` +
+      ` original_no_en_cv=${informe.descartadasOriginalNoEnCv}` +
+      ` evidencia_no_en_cv=${informe.descartadasEvidenciaNoEnCv}` +
+      ` sin_cambio=${informe.descartadasSinCambio} marcadas_absorben_linea=${informe.marcadasAbsorbenLinea}`,
+  );
+}
+
+/**
+ * Instrumentación de las solicitudes al LLM (aprobada por el usuario): una
+ * línea por llamada a OpenRouter con SOLO enteros (constitution.md, sin
+ * contenido). Dos líneas en un análisis = la primera respuesta no cumplió el
+ * schema y `analizarCv` reintentó; un tokens_salida pequeño junto a
+ * sugerencias vacías confirma una generación breve del modelo.
+ */
+function informarSolicitudLlm(informe: InformeSolicitudLlm): void {
+  const partes: string[] = [`[llm] exitosa=${informe.exitosa ? 1 : 0}`];
+  if (informe.metadatos !== null) {
+    if (informe.metadatos.tokensEntrada !== null) {
+      partes.push(`tokens_entrada=${informe.metadatos.tokensEntrada}`);
+    }
+    if (informe.metadatos.tokensSalida !== null) {
+      partes.push(`tokens_salida=${informe.metadatos.tokensSalida}`);
+    }
+  }
+  console.log(partes.join(" "));
+}
+
 export async function POST(request: Request): Promise<Response> {
   // 1. Límite de tasa por cliente, antes de cualquier trabajo. Cuenta todos los
   //    intentos (válidos o no): protege el coste de las llamadas al LLM.
@@ -180,7 +219,7 @@ export async function POST(request: Request): Promise<Response> {
   //    schema, un único reintento (lo decide analizarCv). Nunca se devuelve un
   //    resultado parcial (constitution.md, fallos).
   try {
-    const resultado = await analizarCv(cuerpo, generar);
+    const resultado = await analizarCv(cuerpo, generar, informarVerificacion);
     return Response.json(resultado);
   } catch (error) {
     const mapeado = mapearError(error);
