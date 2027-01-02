@@ -77,9 +77,14 @@ export function TarjetaSugerencia({
       setErrorEdicion("La propuesta es igual al texto original; no supone una mejora.");
       return;
     }
-    // Guardar el texto tal cual lo propuso el analyzer no es una edición: no
-    // debe des-etiquetarse como no verificada una propuesta que sí lo está.
+    // Guardar el texto tal cual lo propuso el analyzer no es una edición. Si
+    // había una edición previa, se retira (la propuesta vuelve a ser la
+    // verificada del analyzer y desaparece la marca de editada); sin edición
+    // previa no cambia nada.
     if (normalizarTexto(texto) === normalizarTexto(sugerencia.proposal)) {
+      if (estado.propuestaEditada !== null) {
+        dispatch({ tipo: "restaurar", indice });
+      }
       setEditando(false);
       setErrorEdicion(null);
       return;
@@ -113,7 +118,9 @@ export function TarjetaSugerencia({
         {estado.propuestaEditada !== null && (
           <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
             <PencilLine className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            Editada por ti: el analyzer no verifica las propuestas editadas.
+            Editada por ti: la propuesta editada no pasa por una nueva verificación del analyzer.
+            Comprueba que tu cambio sigue respaldado por la evidencia y que no añade información
+            que no esté en tu CV.
           </p>
         )}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_auto_1fr]">

@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight } from "lucide-react";
 import { esEntradaAnalizable } from "@/lib/analizar.ts";
 import { LIMITE_CV, LIMITE_VACANTE } from "@/modules/analyzer/schemas.ts";
 import { AccionesEntrada } from "./acciones-entrada.tsx";
@@ -12,7 +13,8 @@ import { SelectorModalidad, type Modalidad } from "./selector-modalidad.tsx";
 /**
  * Punto de entrada de la aplicación: CV (archivo o texto) y descripción de la
  * vacante. Presentacional: todo el estado vive en FlujoAnalisis para que
- * «Volver a la entrada» no pierda la sesión. Al elegir un archivo, el texto se
+ * «Volver a la entrada» no pierda la sesión, y «Continuar revisión» retoma
+ * los resultados guardados. Al elegir un archivo, el texto se
  * extrae automáticamente en POST /api/extract (solo a nuestro servidor: el
  * archivo nunca va a OpenRouter) y se abre en un editor compartido por ambas
  * pestañas; ese texto se envía únicamente al pulsar «Analizar mi CV»
@@ -31,6 +33,8 @@ export function PantallaEntrada({
   cargando,
   error,
   onAnalizar,
+  puedeContinuarRevision,
+  onContinuarRevision,
 }: {
   modalidad: Modalidad;
   onCambiarModalidad: (modalidad: Modalidad) => void;
@@ -47,6 +51,10 @@ export function PantallaEntrada({
   /** Mensaje fijo del último fallo del análisis; null si no hay fallo pendiente. */
   error: string | null;
   onAnalizar: () => void;
+  /** Hay un análisis anterior guardado cuya revisión puede retomarse. */
+  puedeContinuarRevision: boolean;
+  /** Volver a los resultados guardados (cambio de vista, sin navegación). */
+  onContinuarRevision: () => void;
 }) {
   const tieneDatos =
     archivo !== null || cvTexto.trim().length > 0 || vacanteTexto.trim().length > 0;
@@ -74,6 +82,18 @@ export function PantallaEntrada({
           tu compatibilidad y propone mejoras de redacción respaldadas por la evidencia de tu
           documento. Sin inventar nada.
         </p>
+        {/* Retoma la revisión guardada; se esconde mientras se analiza, porque
+            el resultado de esa solicitud la reemplazará. */}
+        {puedeContinuarRevision && !cargando ? (
+          <button
+            type="button"
+            onClick={onContinuarRevision}
+            className="flex w-fit items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <ArrowRight className="size-4" aria-hidden="true" />
+            Continuar revisión
+          </button>
+        ) : null}
       </header>
 
       <section aria-labelledby="seccion-cv" className="flex flex-col gap-3">

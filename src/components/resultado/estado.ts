@@ -31,6 +31,8 @@ export type Accion =
   | { tipo: "rechazar"; indice: number }
   | { tipo: "confirmar"; indice: number; advertencia: ClaveAdvertencia; valor: boolean }
   | { tipo: "editar"; indice: number; propuesta: string }
+  | { tipo: "restaurar"; indice: number }
+  | { tipo: "reiniciar"; cantidad: number }
   | { tipo: "deshacer" };
 
 const SIN_CONFIRMACIONES = {
@@ -82,6 +84,11 @@ function apilar(estado: EstadoRevision, indice: number, previa: EstadoSugerencia
  *   versión actual de la propuesta; confirmar una no autoriza las demás.
  * - Editar guarda el texto, invalida todas las confirmaciones y deja la
  *   sugerencia pendiente; solo «Aceptar» aplica la propuesta.
+ * - Restaurar retira la edición: la propuesta vuelve a ser la verificada del
+ *   analyzer y la sugerencia queda pendiente y sin confirmaciones. Sin
+ *   edición previa es un no-op.
+ * - Reiniciar descarta la revisión completa, historial incluido: solo para un
+ *   análisis nuevo, nunca para navegar entre entrada y resultados.
  * - Deshacer restaura el estado inmediatamente anterior a la última acción.
  */
 export function reductorRevision(estado: EstadoRevision, accion: Accion): EstadoRevision {
@@ -120,6 +127,24 @@ export function reductorRevision(estado: EstadoRevision, accion: Accion): Estado
         propuestaEditada: propuesta,
         confirmaciones: { ...SIN_CONFIRMACIONES },
       });
+    }
+    case "restaurar": {
+      const previa = estado.sugerencias[accion.indice];
+      // Sin edición previa no hay nada que restaurar: no cambia ni el estado
+      // ni el historial.
+      if (!previa || previa.propuestaEditada === null) return estado;
+      // La propuesta vuelve a ser la verificada del analyzer: la sugerencia
+      // queda pendiente y sin confirmaciones, como recién llegada.
+      return apilar(estado, accion.indice, previa, {
+        decision: "pendiente",
+        propuestaEditada: null,
+        confirmaciones: { ...SIN_CONFIRMACIONES },
+      });
+    }
+    case "reiniciar": {
+      // Análisis nuevo: la revisión anterior se descarta entera, historial
+      // incluido, y se crea estado fresco para las sugerencias nuevas.
+      return crearEstadoRevision(accion.cantidad);
     }
     case "deshacer": {
       const ultima = estado.historial.at(-1);

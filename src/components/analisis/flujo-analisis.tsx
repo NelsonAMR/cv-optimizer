@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import type { EstadoExtraccion } from "@/components/entrada/estado-extraccion.ts";
 import { PantallaEntrada } from "@/components/entrada/pantalla-entrada.tsx";
 import type { Modalidad } from "@/components/entrada/selector-modalidad.tsx";
 import { PantallaResultados } from "@/components/resultado/pantalla-resultados.tsx";
+import { crearEstadoRevision, reductorRevision } from "@/components/resultado/estado.ts";
 import { solicitarAnalisis } from "@/lib/analizar.ts";
 import { solicitarExtraccion } from "@/lib/extraer.ts";
 import type { ResultadoAnalisis } from "@/modules/analyzer/schemas.ts";
@@ -15,9 +16,11 @@ import type { ResultadoAnalisis } from "@/modules/analyzer/schemas.ts";
  * Todo el estado de la sesión vive aquí —entradas, modalidad, archivo,
  * extracción, resultado, carga y error— porque este componente nunca se
  * desmonta al cambiar de vista: así «Volver a la entrada» conserva lo
- * introducido sin URL, sin persistencia ni estado global, y sin documentos
- * sensibles en la ruta. Los resultados reales nunca conviven con la demo de
- * `/resultados` (datos ficticios).
+ * introducido y la revisión de las sugerencias, sin URL, sin persistencia ni
+ * estado global, y sin documentos sensibles en la ruta. «Continuar revisión»
+ * regresa a los resultados guardados; un análisis nuevo los reemplaza enteros
+ * (revisión incluida, que parte de cero) y un análisis fallido no toca el
+ * resultado ni la revisión anteriores.
  *
  * La extracción es automática al elegir un archivo, pero el análisis jamás:
  * solo ocurre al pulsar «Analizar mi CV». El texto del CV (extraído o pegado)
@@ -32,6 +35,20 @@ export function FlujoAnalisis() {
   const [cvTexto, setCvTexto] = useState("");
   const [vacanteTexto, setVacanteTexto] = useState("");
   const [resultado, setResultado] = useState<ResultadoAnalisis | null>(null);
+  // Revisión de sugerencias: vive aquí para sobrevivir a «Volver a la
+  // entrada». Se reinicia entera al completar un análisis nuevo.
+  const [estadoRevision, dispatchRevision] = useReducer(
+    reductorRevision,
+    0,
+    crearEstadoRevision,
+  );
+  // Vista activa: «Volver a la entrada» esconde los resultados sin
+  // descartarlos; «Continuar revisión» los vuelve a mostrar.
+  const [vista, setVista] = useState<"entrada" | "resultados">("entrada");
+  // Texto analizado, congelado en el momento del análisis: la revisión y el
+  // CV mostrado en resultados corresponden exactamente a lo enviado, aunque el
+  // usuario edite el editor al volver a la entrada.
+  const [cvAnalizado, setCvAnalizado] = useState("");
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Guard síncrono contra el doble envío: entre dos clics rápidos el estado de
@@ -45,7 +62,7 @@ export function FlujoAnalisis() {
   const extraccionVigenteRef = useRef(0);
   const contenedorRef = useRef<HTMLDivElement>(null);
   const primerRenderizado = useRef(true);
-  const enResultados = resultado !== null;
+  const enResultados = vista === "resultados" && resultado !== null;
 
   function cambiarCv(valor: string) {
     // Editar el texto durante una extracción en vuelo la cancela: el texto
@@ -111,14 +128,32 @@ export function FlujoAnalisis() {
     enviandoRef.current = false;
     setCargando(false);
     if (respuesta.ok) {
+      // Análisis nuevo: el resultado anterior y su revisión se descartan
+      // enteros. La revisión parte de cero con las sugerencias nuevas y el
+      // CV analizado se congela tal como se envió.
       setResultado(respuesta.resultado);
+      setCvAnalizado(cvTexto);
+      dispatchRevision({
+        tipo: "reiniciar",
+        cantidad: respuesta.resultado.suggestions.length,
+      });
+      setVista("resultados");
     } else {
+      // El fallo no toca el resultado ni la revisión anteriores: siguen
+      // disponibles para continuarlas desde la entrada.
       setError(respuesta.mensaje);
     }
   }
 
   function volverAEntrada() {
-    setResultado(null);
+    // Esconde los resultados sin descartarlos: la revisión queda disponible
+    // para «Continuar revisión».
+    setVista("entrada");
+    setError(null);
+  }
+
+  function continuarRevision() {
+    setVista("resultados");
     setError(null);
   }
 
@@ -135,10 +170,12 @@ export function FlujoAnalisis() {
 
   return (
     <div ref={contenedorRef}>
-      {resultado !== null ? (
+      {enResultados ? (
         <PantallaResultados
-          cvTexto={cvTexto}
+          cvTexto={cvAnalizado}
           resultado={resultado}
+          estado={estadoRevision}
+          dispatch={dispatchRevision}
           esDemo={false}
           onVolver={volverAEntrada}
         />
@@ -156,6 +193,8 @@ export function FlujoAnalisis() {
           cargando={cargando}
           error={error}
           onAnalizar={analizar}
+          puedeContinuarRevision={resultado !== null}
+          onContinuarRevision={continuarRevision}
         />
       )}
     </div>

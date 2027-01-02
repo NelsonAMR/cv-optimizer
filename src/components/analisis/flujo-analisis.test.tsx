@@ -3,11 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import type { AnchorHTMLAttributes } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  CV_FICTICIO_RESULTADOS,
-  RESULTADO_FICTICIO,
-} from "@/components/resultado/datos-ficticios.ts";
-import { PantallaResultados } from "@/components/resultado/pantalla-resultados.tsx";
+import PaginaResultados from "@/app/resultados/page.tsx";
+import { RESULTADO_FICTICIO } from "@/components/resultado/datos-ficticios.ts";
 import { CV_FICTICIO, LLM_VALIDA } from "@/modules/analyzer/fixtures.ts";
 import { LIMITE_CV } from "@/modules/analyzer/schemas.ts";
 import { verificarAnalisis } from "@/modules/analyzer/verificacion.ts";
@@ -571,6 +568,148 @@ describe("FlujoAnalisis — análisis real", () => {
   });
 });
 
+describe("FlujoAnalisis — persistencia de la revisión", () => {
+  it("conserva la revisión al volver a la entrada y continuarla después", async () => {
+    const user = userEvent.setup();
+    fetchSimulado.mockImplementation(() => Promise.resolve(respuestaValida()));
+    render(<FlujoAnalisis />);
+
+    await rellenarEntrada(user);
+    await user.click(botonAnalizar());
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Resultados del análisis" }),
+      ).toBeTruthy();
+    });
+
+    // La única sugerencia del resultado ficticio no tiene advertencias: se
+    // acepta con un clic directo.
+    await user.click(screen.getByRole("button", { name: "Aceptar" }));
+    expect(screen.getByText("Aceptada")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Volver a la entrada" }));
+
+    // La entrada conserva la sesión y ofrece retomar la revisión guardada.
+    expect((screen.getByLabelText("Texto de tu CV") as HTMLTextAreaElement).value).toBe(CV_FICTICIO);
+    expect(screen.getByRole("button", { name: "Continuar revisión" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Continuar revisión" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Resultados del análisis" }),
+      ).toBeTruthy();
+    });
+    // La decisión sobrevivió al viaje y el foco volvió a anunciarse.
+    expect(screen.getByText("Aceptada")).toBeTruthy();
+    expect(document.activeElement?.textContent).toContain("Resultados del análisis");
+  });
+
+  it("un análisis nuevo reinicia la revisión", async () => {
+    const user = userEvent.setup();
+    fetchSimulado.mockImplementation(() => Promise.resolve(respuestaValida()));
+    render(<FlujoAnalisis />);
+
+    await rellenarEntrada(user);
+    await user.click(botonAnalizar());
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Resultados del análisis" }),
+      ).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "Aceptar" }));
+
+    await user.click(screen.getByRole("button", { name: "Volver a la entrada" }));
+    await user.click(botonAnalizar());
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Resultados del análisis" }),
+      ).toBeTruthy();
+    });
+
+    // La revisión partió de cero con el resultado nuevo.
+    expect(screen.getByText("Pendiente")).toBeTruthy();
+    expect(screen.queryByText("Aceptada")).toBeNull();
+  });
+
+  it("un análisis fallido conserva el resultado y la revisión anteriores", async () => {
+    const user = userEvent.setup();
+    fetchSimulado
+      .mockImplementationOnce(() => Promise.resolve(respuestaValida()))
+      .mockImplementationOnce(() =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({ error: { code: "limite_tasa", message: "texto interno que no debe mostrarse" } }),
+            { status: 429 },
+          ),
+        ),
+      );
+    render(<FlujoAnalisis />);
+
+    await rellenarEntrada(user);
+    await user.click(botonAnalizar());
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Resultados del análisis" }),
+      ).toBeTruthy();
+    });
+    await user.click(screen.getByRole("button", { name: "Aceptar" }));
+
+    await user.click(screen.getByRole("button", { name: "Volver a la entrada" }));
+
+    // El reintento falla: mensaje fijo y sin perder nada de lo anterior.
+    await user.click(botonAnalizar());
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Has realizado demasiadas solicitudes. Espera unos minutos e inténtalo de nuevo.",
+    );
+    expect(
+      screen.queryByRole("heading", { level: 1, name: "Resultados del análisis" }),
+    ).toBeNull();
+
+    // La revisión anterior sigue ahí para continuarla.
+    await user.click(screen.getByRole("button", { name: "Continuar revisión" }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Resultados del análisis" }),
+      ).toBeTruthy();
+    });
+    expect(screen.getByText("Aceptada")).toBeTruthy();
+  });
+
+  it("reescribir la propuesta original del analyzer retira la edición", async () => {
+    const user = userEvent.setup();
+    fetchSimulado.mockImplementation(() => Promise.resolve(respuestaValida()));
+    render(<FlujoAnalisis />);
+
+    await rellenarEntrada(user);
+    await user.click(botonAnalizar());
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Resultados del análisis" }),
+      ).toBeTruthy();
+    });
+
+    // Edita la propuesta: aparece la marca de editada.
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    fireEvent.change(screen.getByLabelText("Editar la propuesta de la sugerencia 1"), {
+      target: { value: "Cambio ficticio de la propuesta." },
+    });
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+    expect(screen.getByText(/Editada por ti/)).toBeTruthy();
+
+    // Vuelve a escribir, tal cual, la propuesta original del analyzer.
+    await user.click(screen.getByRole("button", { name: "Editar" }));
+    fireEvent.change(screen.getByLabelText("Editar la propuesta de la sugerencia 1"), {
+      target: { value: RESULTADO_PRUEBA.suggestions[0].proposal },
+    });
+    await user.click(screen.getByRole("button", { name: "Guardar" }));
+
+    // La edición se retira: sin marca y con la propuesta verificada visible.
+    expect(screen.queryByText(/Editada por ti/)).toBeNull();
+    expect(screen.getByText(RESULTADO_PRUEBA.suggestions[0].proposal)).toBeTruthy();
+  });
+});
+
 describe("FlujoAnalisis — errores sin perder el contenido", () => {
   it("429 de límite de tasa: mensaje fijo y contenido intacto", async () => {
     const user = userEvent.setup();
@@ -667,15 +806,9 @@ describe("FlujoAnalisis — errores sin perder el contenido", () => {
   });
 });
 
-describe("PantallaResultados — demo frente a resultados reales", () => {
+describe("PaginaResultados — demo frente a resultados reales", () => {
   it("la demo muestra el indicador de datos ficticios y vuelve al inicio", () => {
-    render(
-      <PantallaResultados
-        cvTexto={CV_FICTICIO_RESULTADOS}
-        resultado={RESULTADO_FICTICIO}
-        esDemo
-      />,
-    );
+    render(<PaginaResultados />);
 
     expect(screen.getByText(/Demostración con datos ficticios/)).toBeTruthy();
     const volver = screen.getByRole("link", { name: "Volver al inicio" });
@@ -687,6 +820,18 @@ describe("PantallaResultados — demo frente a resultados reales", () => {
     // `RESULTADO_FICTICIO` se genera con `verificarAnalisis`: si el verificador
     // descartara sugerencias legítimas, la demo se quedaría sin tarjetas.
     expect(RESULTADO_FICTICIO.suggestions).toHaveLength(5);
+  });
+
+  it("la demo aloja su propio estado de revisión", async () => {
+    const user = userEvent.setup();
+    render(<PaginaResultados />);
+
+    // La primera sugerencia de la demo no tiene advertencias: se acepta con
+    // un clic y el badge refleja la decisión dentro de la propia página.
+    const aceptar = screen.getAllByRole("button", { name: "Aceptar" })[0] as HTMLButtonElement;
+    expect(aceptar.disabled).toBe(false);
+    await user.click(aceptar);
+    expect(screen.getByText("Aceptada")).toBeTruthy();
   });
 
   it("el flujo real nunca muestra el indicador de datos ficticios", async () => {

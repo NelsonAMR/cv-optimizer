@@ -118,6 +118,76 @@ describe("editar", () => {
   });
 });
 
+describe("restaurar", () => {
+  it("retira la propuesta editada, deja la sugerencia pendiente y limpia las confirmaciones", () => {
+    let estado = crearEstadoRevision(1);
+    estado = reductorRevision(estado, { tipo: "editar", indice: 0, propuesta: "Propuesta editada." });
+    estado = reductorRevision(estado, { tipo: "confirmar", indice: 0, advertencia: "numberReview", valor: true });
+    estado = reductorRevision(estado, { tipo: "restaurar", indice: 0 });
+    expect(sugerencia(estado)).toEqual({
+      decision: "pendiente",
+      propuestaEditada: null,
+      confirmaciones: { numberReview: false, nuanceReview: false, absorbeLineaAjena: false },
+    });
+  });
+
+  it("es deshacible: recupera la propuesta editada y su estado previo", () => {
+    let estado = crearEstadoRevision(1);
+    estado = reductorRevision(estado, { tipo: "editar", indice: 0, propuesta: "Propuesta editada." });
+    estado = reductorRevision(estado, { tipo: "restaurar", indice: 0 });
+    estado = reductorRevision(estado, { tipo: "deshacer" });
+    const item = sugerencia(estado);
+    expect(item.propuestaEditada).toBe("Propuesta editada.");
+    expect(item.decision).toBe("pendiente");
+  });
+
+  it("retira también la aceptación basada en una propuesta editada", () => {
+    let estado = crearEstadoRevision(1);
+    const advertencias = conAdvertencias({ numberReview: true });
+    estado = reductorRevision(estado, { tipo: "editar", indice: 0, propuesta: "Propuesta editada." });
+    estado = reductorRevision(estado, { tipo: "confirmar", indice: 0, advertencia: "numberReview", valor: true });
+    estado = reductorRevision(estado, { tipo: "aceptar", indice: 0, advertencias });
+    estado = reductorRevision(estado, { tipo: "restaurar", indice: 0 });
+    expect(sugerencia(estado).decision).toBe("pendiente");
+  });
+
+  it("sin edición previa no cambia el estado ni apila historial", () => {
+    let estado = crearEstadoRevision(1);
+    estado = reductorRevision(estado, { tipo: "aceptar", indice: 0, advertencias: SIN_ADVERTENCIAS });
+    estado = reductorRevision(estado, { tipo: "restaurar", indice: 0 });
+    expect(sugerencia(estado).decision).toBe("aceptada");
+    expect(estado.historial).toHaveLength(1);
+  });
+
+  it("es un no-op literal cuando no hay nada que restaurar", () => {
+    const estado = crearEstadoRevision(1);
+    expect(reductorRevision(estado, { tipo: "restaurar", indice: 0 })).toBe(estado);
+  });
+});
+
+describe("reiniciar", () => {
+  it("descarta la revisión completa y crea estado fresco con la nueva cantidad", () => {
+    let estado = crearEstadoRevision(2);
+    estado = reductorRevision(estado, { tipo: "aceptar", indice: 0, advertencias: SIN_ADVERTENCIAS });
+    estado = reductorRevision(estado, { tipo: "editar", indice: 1, propuesta: "Propuesta editada." });
+    estado = reductorRevision(estado, { tipo: "reiniciar", cantidad: 3 });
+    expect(estado.historial).toHaveLength(0);
+    expect(Object.keys(estado.sugerencias)).toHaveLength(3);
+    for (const item of Object.values(estado.sugerencias)) {
+      expect(item.decision).toBe("pendiente");
+      expect(item.propuestaEditada).toBe(null);
+      expect(item.confirmaciones).toEqual({ numberReview: false, nuanceReview: false, absorbeLineaAjena: false });
+    }
+  });
+
+  it("deshacer tras reiniciar no cambia nada: el historial se descartó", () => {
+    let estado = crearEstadoRevision(1);
+    estado = reductorRevision(estado, { tipo: "aceptar", indice: 0, advertencias: SIN_ADVERTENCIAS });
+    estado = reductorRevision(estado, { tipo: "reiniciar", cantidad: 1 });
+    expect(reductorRevision(estado, { tipo: "deshacer" })).toBe(estado);
+  });
+});
+
 describe("confirmar", () => {
   it("permite desmarcar una confirmación con la misma casilla", () => {
     let estado = crearEstadoRevision(1);

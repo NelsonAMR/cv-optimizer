@@ -1,6 +1,5 @@
 "use client";
 
-import { useReducer } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import {
@@ -14,40 +13,40 @@ import type { ResultadoAnalisis } from "@/modules/analyzer/schemas.ts";
 import { ListaRequisitos } from "./lista-requisitos.tsx";
 import { ResumenPuntaje } from "./resumen-puntaje.tsx";
 import { TarjetaSugerencia } from "./tarjeta-sugerencia.tsx";
-import {
-  crearEstadoRevision,
-  puedeDeshacerEn,
-  reductorRevision,
-} from "./estado.ts";
+import { puedeDeshacerEn, type Accion, type EstadoRevision } from "./estado.ts";
 
 /**
  * Pantalla de resultados y revisión: puntaje estimado, requisitos detectados y
  * sugerencias que el usuario acepta, edita o rechaza sin volver a llamar al LLM.
  * El CV original permanece accesible y nunca se sobrescribe.
  *
+ * El estado de revisión lo posee el llamador y llega por props (FlujoAnalisis
+ * en el flujo real, la página de la demo): así «Volver a la entrada» no pierde
+ * las decisiones al desmontarse esta pantalla.
+ *
  * Dos modos, siempre distinguibles: la demo (`esDemo`, página /resultados)
  * muestra el indicador de datos ficticios y vuelve al inicio; los resultados
- * reales no lo muestran y «Volver a la entrada» conserva lo introducido.
+ * reales no lo muestran y «Volver a la entrada» conserva la sesión.
  */
 export function PantallaResultados({
   cvTexto,
   resultado,
+  estado,
+  dispatch,
   esDemo = false,
   onVolver,
 }: {
   cvTexto: string;
   resultado: ResultadoAnalisis;
+  /** Estado de revisión de las sugerencias de `resultado`. */
+  estado: EstadoRevision;
+  /** Acciones de revisión; el propietario es el llamador. */
+  dispatch: React.Dispatch<Accion>;
   /** Modo demostración con datos ficticios: indicador visible y enlace a «/». */
   esDemo?: boolean;
   /** Resultados reales: volver a la entrada conservando la sesión, sin recargar. */
   onVolver?: () => void;
 }) {
-  const [estado, dispatch] = useReducer(
-    reductorRevision,
-    resultado.suggestions.length,
-    crearEstadoRevision,
-  );
-
   const volver =
     onVolver !== undefined ? (
       <button
